@@ -658,12 +658,14 @@ export function usePomodoroEngine({ onModeChange, onPomodoroActive, onFocusModeC
     return () => { supabase.removeChannel(channel) }
   }, [userId, broadcastState, broadcastGoals])
 
-  // Broadcast every second while running so other devices stay frame-accurate
+  // Af en toe opnieuw uitzenden terwijl hij loopt (andere apparaten rekenen zelf met endTime/swStart;
+  // start/pauze/stop gaan meteen). Elke 15 s i.p.v. elke seconde scheelt veel Realtime-verkeer.
   useEffect(() => {
     if (!state.running || !userId) return
     const iv = setInterval(() => {
+      if (document.visibilityState === 'hidden') return
       broadcastState(stateRef.current, endTimeRef.current)
-    }, 1000)
+    }, 15000)
     return () => clearInterval(iv)
   }, [state.running, userId, broadcastState])
 

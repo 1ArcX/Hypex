@@ -231,7 +231,7 @@ async function loadAgenda(sb, uid, types, from, to) {
   const ext = []
   if (connMap.size) {
     for (let page = 0; page < 20; page++) {
-      const { data, error } = await sb.from('external_calendar_events').select('*').in('connection_id', [...connMap.keys()])
+      const { data, error } = await sb.from('external_calendar_events').select('id,connection_id,external_id,title,description,location,start_time,end_time,all_day,color,updated_at').in('connection_id', [...connMap.keys()])
         .gte('end_time', fromT).lte('start_time', toT).order('start_time').order('id').range(page * 1000, page * 1000 + 999)
       if (error) throw new Error(error.message)
       ext.push(...(data || []))
@@ -991,7 +991,7 @@ async function callTool(sb, uid, name, args = {}) {
   }
   if (name === 'update_feed_event') {
     const rawId = String(args.id || '').replace(/^feed:/, '')
-    const { data: ev } = await sb.from('external_calendar_events').select('*').eq('id', rawId).maybeSingle()
+    const { data: ev } = await sb.from('external_calendar_events').select('id,connection_id,external_id,title,description,location,start_time,end_time,all_day,color,updated_at').eq('id', rawId).maybeSingle()
     need(ev, 'Feed-item niet gevonden')
     const { data: conn } = await sb.from('calendar_connections').select('id').eq('id', ev.connection_id).eq('user_id', uid).maybeSingle()
     need(conn, 'Feed-item niet gevonden')

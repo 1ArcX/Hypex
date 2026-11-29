@@ -104,9 +104,12 @@ export function applyOverride(rawEv, ov) {
  * Laadt geïmporteerde items met aanpassingen. `since` (ISO) beperkt tot items die nog niet
  * voorbij zijn. Verborgen items zitten erin met `hidden: true`; filter zelf.
  */
+// Zonder `raw` (de ruwe feed-data, groot en nergens gebruikt) — scheelt veel Supabase-verkeer
+const EXT_COLS = 'id,connection_id,external_id,title,description,location,start_time,end_time,all_day,color,updated_at'
+
 export async function loadExternalEvents({ since, until, limit } = {}) {
   const query = () => {
-    let q = supabase.from('external_calendar_events').select('*').order('start_time').order('id')
+    let q = supabase.from('external_calendar_events').select(EXT_COLS).order('start_time').order('id')
     if (since) q = q.gte('end_time', since)
     if (until) q = q.lte('start_time', until)
     return q

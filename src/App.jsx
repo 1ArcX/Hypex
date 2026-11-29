@@ -213,7 +213,7 @@ export default function App() {
     setPullProgress(Math.min(1, dy / PULL_THRESHOLD))
   }
   const onPullEnd = async () => {
-    if (pullProgress >= 1) await doSync()
+    if (pullProgress >= 1) await doSync({ force: true })
     pullStartY.current = null
     pullStartX.current = null
     setPullProgress(0)
@@ -510,41 +510,28 @@ export default function App() {
       }
       setStudieBuddiesOnline(users)
     }
+    // Alleen een presence-bericht sturen als er echt iets verandert (niet elke seconde → scheelt Realtime-verkeer)
+    let lastKey = null
     const trackNow = () => {
+      let payload = null
       try {
         const saved = JSON.parse(localStorage.getItem('pomodoro_v3'))
         if (saved?.running && ((saved?.endTime && saved.endTime > Date.now()) || (saved?.timerKind === 'stopwatch' && saved?.swStart))) {
-          channel.track({
-            userId: user.id,
-            name: presenceNameRef.current,
-            mode: saved.mode || 'work',
-            endTime: saved.endTime,
-          })
-          return
+          payload = { userId: user.id, name: presenceNameRef.current, mode: saved.mode || 'work', endTime: saved.endTime }
         }
       } catch {}
-      channel.untrack()
+      const key = payload ? JSON.stringify(payload) : 'off'
+      if (key === lastKey) return
+      lastKey = key
+      if (payload) channel.track(payload)
+      else channel.untrack()
     }
     channel
       .on('presence', { event: 'sync' },  syncUsers)
       .on('presence', { event: 'join' },  syncUsers)
       .on('presence', { event: 'leave' }, syncUsers)
-      .subscribe(status => { if (status === 'SUBSCRIBED') trackNow() })
-    const iv = setInterval(() => {
-      try {
-        const saved = JSON.parse(localStorage.getItem('pomodoro_v3'))
-        if (saved?.running && ((saved?.endTime && saved.endTime > Date.now()) || (saved?.timerKind === 'stopwatch' && saved?.swStart))) {
-          channel.track({
-            userId: user.id,
-            name: presenceNameRef.current,
-            mode: saved.mode || 'work',
-            endTime: saved.endTime,
-          })
-          return
-        }
-      } catch {}
-      channel.untrack()
-    }, 1000)
+      .subscribe(status => { if (status === 'SUBSCRIBED') { lastKey = null; trackNow() } })
+    const iv = setInterval(trackNow, 2000)
     return () => {
       channel.untrack()
       clearInterval(iv)
@@ -575,14 +562,22 @@ export default function App() {
   // Timeline zet via onEventsChange ook geïmporteerde items in calendarEvents → ontdubbelen
   const allEvents = useMemo(() => [...calendarEvents.filter(e => !e.external), ...externalEvents], [calendarEvents, externalEvents])
 
-  // Auto-sync elke 30 seconden
-  const doSync = useCallback(async () => {
+  // Bijwerken (scheelt Supabase-verkeer): alleen als de app zichtbaar is, elke 5 min + bij terugkomen in de app.
+  // Eigen wijzigingen verschijnen meteen (refreshTasks/refreshCalendarEvents); geïmporteerde feeds
+  // veranderen hooguit elk kwartier, dus die halen we alleen elke 15 min of na een feed-sync opnieuw op.
+  const lastSyncRef = useRef(0)
+  const lastFeedRef = useRef(Date.now())
+  const doSync = useCallback(async ({ force = false } = {}) => {
     if (!user?.id) return
+    if (!force && document.visibilityState === 'hidden') return
+    lastSyncRef.current = Date.now()
+    const feedsDue = force || Date.now() - lastFeedRef.current >= 15 * 60 * 1000
+    if (feedsDue) lastFeedRef.current = Date.now()
     setSyncing(true)
     await Promise.all([
       fetchTasks(),
       fetchSubjects(),
-      fetchExternalEvents(),
+      feedsDue ? fetchExternalEvents() : null,
       supabase.from('calendar_events').select('*').eq('user_id', user.id).then(({ data }) => {
         if (data) setCalendarEvents(data)
       }),
@@ -594,6 +589,7 @@ export default function App() {
     // Gekoppelde agenda's (Google/MijnX) bij de bron bijwerken — hooguit elke 15 min, op de achtergrond
     autoSyncCalendars().then(ran => {
       if (!ran) return
+      lastFeedRef.current = Date.now()
       fetchExternalEvents()
       window.dispatchEvent(new Event('refreshExternalCalendarEvents'))
     })
@@ -601,9 +597,9 @@ export default function App() {
 
   useEffect(() => {
     if (!session || !user?.id) return
-    const interval = setInterval(doSync, 30000)
-    // Terug naar de app/tab: meteen bijwerken
-    const onVisible = () => { if (document.visibilityState === 'visible') doSync() }
+    const interval = setInterval(doSync, 5 * 60 * 1000)
+    // Terug naar de app/tab: bijwerken als de laatste keer meer dan een minuut geleden is
+    const onVisible = () => { if (document.visibilityState === 'visible' && Date.now() - lastSyncRef.current > 60 * 1000) doSync() }
     document.addEventListener('visibilitychange', onVisible)
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onVisible) }
   }, [session, user?.id, doSync])
@@ -895,7 +891,7 @@ export default function App() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {/* Sync dot — tap to sync manually */}
               <button
-                onClick={() => { if (!syncing) doSync() }}
+                onClick={() => { if (!syncing) doSync({ force: true }) }}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8 }}
                 title="Handmatig synchroniseren"
               >

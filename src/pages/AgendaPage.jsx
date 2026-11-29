@@ -31,7 +31,7 @@ export default function AgendaPage({
   const [imported, setImported] = useState([])
   useEffect(() => {
     if (isDesktop) return
-    const load = () => loadExternalEvents().then(d => d && setImported(d))
+    const load = () => loadExternalEvents({ since: new Date(Date.now() - 365 * 86400000).toISOString() }).then(d => d && setImported(d))
     load()
     window.addEventListener('refreshExternalCalendarEvents', load)
     return () => window.removeEventListener('refreshExternalCalendarEvents', load)

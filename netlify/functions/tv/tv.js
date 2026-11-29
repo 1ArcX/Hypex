@@ -155,7 +155,7 @@ exports.handler = async (event) => {
     promises.conns = supabase.from('calendar_connections').select('*').eq('user_id', uid)
     promises.overrides = supabase.from('external_event_overrides').select('*').eq('user_id', uid)
     promises.external = supabase.from('external_calendar_events')
-      .select('*').gte('end_time', fromT).lte('start_time', toT).order('start_time').limit(1000)
+      .select('id,connection_id,external_id,title,description,location,start_time,end_time,all_day,color,updated_at').gte('end_time', fromT).lte('start_time', toT).order('start_time').limit(1000)
   }
   if (needFocus) {
     const from30d = new Date(Date.now() - 400 * 86400000).toISOString()
