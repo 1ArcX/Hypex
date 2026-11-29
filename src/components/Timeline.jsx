@@ -448,7 +448,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
   const fetchEvents = async () => {
     const [own, imported] = await Promise.all([
       supabase.from('calendar_events').select('*').eq('user_id', userId),
-      loadExternalEvents(),
+      loadExternalEvents({ since: new Date(Date.now() - 365 * 86400000).toISOString() }), // laatste jaar is genoeg, scheelt verkeer
     ])
     if (own.data) setEvents([...own.data, ...(imported || [])])
   }

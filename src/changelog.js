@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 55,
+    date: '2026-11-29',
+    title: 'Zuiniger met data',
+    items: [
+      { area: 'app', text: "De app haalt je gegevens niet meer elke 30 seconden op. Dat gebeurt nu elke 5 minuten zolang de app open staat, en meteen als je terugkomt in de app. Op de achtergrond gebeurt er niets. Wat je zelf aanpast zie je nog steeds direct; wijzigingen van een ander apparaat of via Claude kunnen tot 5 minuten duren (of tik op de sync-knop)." },
+      { area: 'agenda', text: "Geïmporteerde agenda's (MijnX/Google) worden alleen opnieuw verwerkt als de feed echt veranderd is, en de agenda laadt het laatste jaar in plaats van alles. Je ziet hetzelfde, maar het verbruikt veel minder data." },
+      { area: 'focus', text: "Een lopende timer stuurt zijn stand minder vaak naar je andere apparaten. Starten, pauzeren en stoppen gaat nog steeds meteen." },
+    ],
+  },
+  {
     id: 54,
     date: '2026-11-27',
     title: 'ING: spaarpotjes en reserveringen kloppen',

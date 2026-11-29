@@ -237,6 +237,16 @@ async function syncConnection(connection, { force = false } = {}) {
       return { external_id: e.id, title: e.summary || '(zonder titel)', description: e.description || null, location: e.location || null, start_time: start, end_time: end, all_day: allDay, color: '#4285F4', raw: e }
     })
   }
+  // Feed ongewijzigd sinds de vorige sync → niets uit de database lezen of schrijven (scheelt veel
+  // Supabase-verkeer: deze sync draait elk kwartier). `raw` telt niet mee (bevat o.a. DTSTAMP = nu).
+  const eventsHash = crypto.createHash('sha1').update(JSON.stringify(events
+    .map(e => [e.external_id, e.title, e.description, e.location, e.start_time, e.end_time, e.all_day])
+    .sort((x, y) => String(x[0] ?? x[4]).localeCompare(String(y[0] ?? y[4])) || String(x[4]).localeCompare(String(y[4]))))).digest('hex')
+  if (!force && connection.config?.events_hash === eventsHash) {
+    const touched = await supabase.from('calendar_connections').update({ last_synced_at: new Date().toISOString(), last_error: null }).eq('id', connection.id)
+    if (touched.error) throw touched.error
+    return events.length
+  }
   // Vergelijken i.p.v. alles vervangen: rijen blijven stabiel, verwijderde/verschoven items kloppen
   // nog steeds, en we weten precies wat er veranderd is (voor de melding in de app).
   const existingRows = []
@@ -266,7 +276,9 @@ async function syncConnection(connection, { force = false } = {}) {
     for (const r of existingRows) await supabase.from('external_calendar_events').update({ external_id: r.external_id }).eq('id', r.id)
   }
   const existing = { data: existingRows }
-  if (!legacy) existingRows.push(...(await restoreRemovedPast(connection, existingRows)).map(r => ({ ...r, id: null })))
+  // Eenmalig herstel (oude nachtelijke bug); daarna niet elke sync opnieuw de hele wijzigingslog lezen
+  const restoreDone = !!connection.config?.restored_past
+  if (!legacy && !restoreDone) existingRows.push(...(await restoreRemovedPast(connection, existingRows)).map(r => ({ ...r, id: null })))
   const { upserts, removedIds, changes, renames } = diffEvents(existingRows, events)
   // Nieuwe/gewijzigde rijen schrijven, daarna weggevallen rijen verwijderen en aanpassingen van verschoven items meeverhuizen.
   for (let i = 0; i < upserts.length; i += 500) {
@@ -286,7 +298,8 @@ async function syncConnection(connection, { force = false } = {}) {
     const logged = await supabase.from('external_calendar_changes').insert(changes.map(c => ({ ...c, user_id: connection.user_id, connection_id: connection.id })))
     if (logged.error) console.warn('[calendar] wijzigingslog mislukt:', logged.error.message) // bv. migratie nog niet gedraaid
   }
-  const updated = await supabase.from('calendar_connections').update({ last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }).eq('id', connection.id)
+  const config = { ...(connection.config || {}), events_hash: legacy ? null : eventsHash, restored_past: restoreDone || !legacy }
+  const updated = await supabase.from('calendar_connections').update({ config, last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }).eq('id', connection.id)
   if (updated.error) throw updated.error
   return events.length
 }
