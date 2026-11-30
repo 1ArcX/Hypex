@@ -101,8 +101,9 @@
 .hl-mic-btn.is-listening .hl-mic-meter { background: linear-gradient(90deg, rgba(255, 94, 126, 0.34), rgba(255, 94, 126, 0.1)); }
 .hl-mic-content { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 7px; }
 .hl-stop-btn { width: 36px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; cursor: pointer;
-  background: rgba(255, 94, 126, 0.12); border: 1px solid rgba(255, 94, 126, 0.4); color: #ffb3c1; }
-.hl-stop-btn:hover { background: rgba(255, 94, 126, 0.25); color: #fff; }
+  background: rgba(63, 208, 255, 0.1); border: 1px solid var(--hl-dim); color: #bfefff; }
+.hl-stop-btn:hover { background: rgba(63, 208, 255, 0.22); color: #fff; }
+.hl-stop-btn.is-muted { background: rgba(255, 94, 126, 0.16); border-color: rgba(255, 94, 126, 0.5); color: #ffb3c1; }
 
 .hl-reply { font-size: 13px; line-height: 1.5; color: #eafaff; margin-top: 4px; animation: hl-type 0.35s ease; }
 .hl-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
