@@ -27,13 +27,13 @@ export function ScoreInput({ label, color, value, onChange }: { label: string; c
   )
 }
 
-export function ScoreChips({ recap }: { recap: Pick<Recap, ScoreKey> }) {
+export function ScoreChips({ recap, hot }: { recap: Pick<Recap, ScoreKey>; hot?: Set<string> }) {
   const set = SCORES.filter(s => recap[s.key] != null)
   if (!set.length) return null
   return (
     <div className="rc-chips">
       {set.map(s => (
-        <span key={s.key} className="rc-chip" style={{ '--rc-c': s.color } as CSSProperties}>{s.label} {recap[s.key]}/5</span>
+        <span key={s.key} className={`rc-chip${hot?.has(s.key) ? ' hl-item' : ''}`} style={{ '--rc-c': s.color } as CSSProperties}>{s.label} {recap[s.key]}/5</span>
       ))}
     </div>
   )
@@ -123,21 +123,21 @@ export function Modal({ title, onClose, children }: { title: ReactNode; onClose:
 }
 
 /** Leesweergave van een (dag- of week)recap */
-export function RecapRead({ recap, labels }: { recap: Recap; labels: { went_well: string; improve: string; highlight?: string; note_next?: string; goals: string } }) {
-  const rows: [string, string | null][] = [
-    [labels.went_well, recap.went_well],
-    [labels.improve, recap.improve],
-    ...(labels.highlight ? [[labels.highlight, recap.highlight] as [string, string | null]] : []),
-    ...(labels.note_next ? [[labels.note_next, recap.note_next] as [string, string | null]] : []),
+export function RecapRead({ recap, labels, hot }: { recap: Recap; labels: { went_well: string; improve: string; highlight?: string; note_next?: string; goals: string }; hot?: Set<string> }) {
+  const rows: [string, string | null, string][] = [
+    [labels.went_well, recap.went_well, 'went_well'],
+    [labels.improve, recap.improve, 'improve'],
+    ...(labels.highlight ? [[labels.highlight, recap.highlight, 'highlight'] as [string, string | null, string]] : []),
+    ...(labels.note_next ? [[labels.note_next, recap.note_next, 'note_next'] as [string, string | null, string]] : []),
   ]
   const goals = recap.goals.filter(g => g.text.trim())
   return (
     <dl className="rc-read" style={{ margin: 0 }}>
-      {rows.filter(([, v]) => v?.trim()).map(([k, v]) => (
-        <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+      {rows.filter(([, v]) => v?.trim()).map(([k, v, f]) => (
+        <div key={k} className={hot?.has(f) ? 'hl-item' : undefined}><dt>{k}</dt><dd>{v}</dd></div>
       ))}
       {goals.length > 0 && (
-        <div>
+        <div className={hot?.has('goals') ? 'hl-item' : undefined}>
           <dt>{labels.goals}</dt>
           <dd><GoalChecklist goals={goals} /></dd>
         </div>

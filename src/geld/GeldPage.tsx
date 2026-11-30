@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { useGeldStore } from './store/geldStore'
+// @ts-ignore JS-module
+import { useLiveStore } from '../live/liveStore'
 import { useMonthNav } from './hooks/useMonthNav'
 import { useExpenses } from './hooks/useExpenses'
 import { useBudgetConfig } from './hooks/useBudgetConfig'
@@ -58,6 +60,24 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
   const [uitgavenDay, setUitgavenDay] = useState<string | null>(null)
   const [envelopeCat, setEnvelopeCat] = useState<string | null>(null)
   const [showBankInbox, setShowBankInbox] = useState(false)
+
+  // Hypex Live: Claude laat iets in Geld zien → tab, envelop openen of uitgaven van een dag (met opgelichte uitgaven)
+  const setActiveTab = useGeldStore(s => s.setActiveTab)
+  const liveShow = useLiveStore((s: any) => s.show)
+  useEffect(() => {
+    if (!liveShow || liveShow.view !== 'geld' || Date.now() - liveShow.at > 8000) return
+    const norm = (x: string) => String(x || '').toLowerCase().replace(/&/g, 'en').replace(/[^a-z0-9]+/g, ' ').trim()
+    const tab = norm(liveShow.tab)
+    if (tab) setActiveTab(tab.startsWith('envelop') ? 'enveloppen' : tab.startsWith('jaar') ? 'jaar' : 'home')
+    if (liveShow.category) {
+      const want = norm(liveShow.category)
+      const cat = stats.allCategories.find(c => norm(c.id) === want || norm(c.label) === want)
+        || stats.allCategories.find(c => norm(c.label).includes(want) || want.includes(norm(c.label)))
+      if (cat) { setShowUitgaven(false); setEnvelopeCat(cat.id) }
+    } else if (liveShow.date || liveShow.ids?.length) {
+      setEnvelopeCat(null); setUitgavenDay(liveShow.date || null); setShowUitgaven(true)
+    }
+  }, [liveShow?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const bank = useBank(userId)
   const [addCategory, setAddCategory] = useState<string | undefined>(undefined)
   const [editing, setEditing] = useState<Expense | null>(null)

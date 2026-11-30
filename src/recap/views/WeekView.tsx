@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { CalendarCheck, CheckSquare, ChevronLeft, ChevronRight, PenLine, Smile, Sparkles, Star, Target, Timer, Zap } from 'lucide-react'
 import { Card, CardHeader, KpiTile } from '../components/ui'
 import { addDays, DAYS_SHORT, fmtDur, MONTHS_SHORT, parseDay, todayISO } from '../../focus/lib/format'
+// @ts-ignore JS-module
+import { useLiveStore } from '../../live/liveStore'
 import { recapKey, useRecapStore } from '../store/recapStore'
 import { dayScore, fmtScore, goalProgress, isSunday, mondayOf, pctDelta, weekDays, weekNumber, weekStats } from '../lib/recapStats'
 import type { Activity } from '../hooks/useActivity'
@@ -45,6 +47,17 @@ export default function WeekView({ activity }: { activity: Activity }) {
   const [editing, setEditing] = useState(!existing)
   const [draft, setDraft] = useState<RecapInput>(() => toDraft(existing, monday))
   const [saving, setSaving] = useState(false)
+
+  // Hypex Live: Claude vult de recap in (save_recap) → nieuwe waarden meteen tonen en de velden kort oplichten.
+  // Alleen als het seintje net binnenkwam, zodat je eigen typwerk niet zomaar wordt overschreven.
+  const flash = useLiveStore((s: any) => s.flash)
+  const liveFresh = !!flash && flash.area === 'recap' && Date.now() - flash.at < 12000
+  const hot = liveFresh ? new Set<string>(flash.keys) : undefined
+  useEffect(() => {
+    if (!liveFresh || !existing || saving) return
+    setDraft(toDraft(existing, monday))
+    setEditing(false)
+  }, [existing?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setDraft(toDraft(byKey[recapKey('week', monday)], monday)); setEditing(!byKey[recapKey('week', monday)]) }, [monday]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const stats = weekStats(byKey, monday, activity.focusByDay, activity.tasksByDay)
@@ -136,7 +149,7 @@ export default function WeekView({ activity }: { activity: Activity }) {
             <CardHeader icon={editing ? PenLine : Sparkles} title="Weekrecap"
               action={!editing && existing ? <button type="button" className="rc-linkbtn" onClick={() => setEditing(true)}>Bewerken</button> : undefined} />
             {!editing && existing ? (
-              <RecapRead recap={existing} labels={WEEK_LABELS} />
+              <RecapRead recap={existing} labels={WEEK_LABELS} hot={hot} />
             ) : (
               <>
                 {!weekOver && <p className="rc-banner" style={{ margin: '0 0 14px' }}>De weekrecap vul je op zondag in. Je kunt al beginnen, opslaan mag altijd.</p>}

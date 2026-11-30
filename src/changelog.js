@@ -6,6 +6,18 @@
 
 export const RELEASES = [
   {
+    id: 70,
+    date: '2026-12-01',
+    title: 'Hypex Live laat meer zien',
+    items: [
+      { area: 'taken', text: "Claude kan taken in je takenlijst laten oplichten. Hypex scrollt dan meteen naar de eerste." },
+      { area: 'geld', text: "Claude kan in Geld een envelop openen, zoals Eten & drinken, of de uitgaven van een dag tonen met de besproken uitgaven opgelicht. Noteert Claude een uitgave, dan zie je die meteen." },
+      { area: 'recap', text: "Vult Claude je recap in, dan springt Hypex naar Recap. Je ziet de scores en teksten direct verschijnen en de ingevulde velden lichten op. Na middernacht gaat hij naar de dag die Claude invulde, en zie je ook je stemming." },
+      { area: 'notities', text: "Past Claude een notitie aan, dan opent die notitie en lichten de veranderde punten op, zoals een afgevinkt of nieuw item. Claude kan ook zelf regels aanwijzen." },
+      { area: 'agenda', text: "De LIVE-scan loopt nu over elke dag met een opgelicht item, bijvoorbeeld rijles op zaterdag én zondag. Als Claude iets afvinkt, blijft je scherm staan waar het was." },
+    ],
+  },
+  {
     id: 69,
     date: '2026-12-01',
     title: 'Claude-spraak laat het zien op je scherm',

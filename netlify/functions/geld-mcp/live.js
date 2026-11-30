@@ -43,6 +43,7 @@ const AREA = {
   update_budget_config: 'geld', fill_recurring_income: 'geld', manage_category: 'geld', update_savings_account: 'geld',
 }
 const ACTIONS = ['created', 'updated', 'completed', 'reopened', 'deleted']
+const RECAP_FIELDS = ['energy', 'focus', 'mood', 'went_well', 'improve', 'highlight', 'note_next', 'goals']
 
 // Korte beschrijving van wat er veranderd is, uit de tool-uitkomst
 function changeOf(name, args, result) {
@@ -50,15 +51,29 @@ function changeOf(name, args, result) {
   if (!area) return null
   if (name === 'close_day' && !args.apply) return null // alleen bekijken
   const action = ACTIONS.find(a => result && result[a]) || (name.startsWith('delete') ? 'deleted' : name.startsWith('create') || name.startsWith('add') ? 'created' : 'updated')
-  const raw = (result && result[action]) || {}
+  const raw = (result && (result[action] || result.added || result.saved)) || {} // add_expense geeft { added }, save_recap soms { saved }
   const it = Array.isArray(raw) ? {} : raw
   const date = it.date || (typeof it.start === 'string' ? it.start.slice(0, 10) : null) || args.date || (typeof args.start === 'string' ? args.start.slice(0, 10) : null) || null
   const id = it.id || args.id || null
-  const title = it.title || it.name || args.title || args.description || null
-  return {
-    kind: 'changed', area, action, tool: name,
-    item: { id: id ? String(id).replace(/^feed:/, '') : null, feed: String(args.id || '').startsWith('feed:') || area === 'feeds', title, date },
+  const title = it.title || it.name || it.description || args.title || args.description || null
+  const item = { id: id ? String(id).replace(/^feed:/, '') : null, feed: String(args.id || '').startsWith('feed:') || area === 'feeds', title, date }
+  // Recap: welke velden Claude invulde (app licht ze op en vult het formulier live)
+  if (area === 'recap') {
+    item.kind = args.kind === 'week' ? 'week' : 'day'
+    item.date = it.day || args.date || null // slimRecap heeft day, geen date
+    item.fields = Object.keys(args).filter(k => RECAP_FIELDS.includes(k) && args[k] !== undefined)
+    if (args.tick_goals) item.fields.push('goals_ticked')
   }
+  // Notitie: de regels die veranderden (tekst; regelnummers als getal)
+  if (area === 'notes') {
+    const lines = []
+    for (const x of [...(args.check || []), ...(args.uncheck || [])]) lines.push(x)
+    for (const r of args.replace || []) if (r && r.with) lines.push(String(r.with).split('\n')[0])
+    if (args.append) lines.push(...String(args.append).split('\n').map(l => l.replace(/^\s*(- \[[ xX]\]|- |\d+\. |# )\s*/, '').trim()).filter(Boolean))
+    if (lines.length) item.lines = lines.slice(0, 12).map(x => (typeof x === 'number' ? x : String(x)))
+  }
+  if (area === 'geld' && args.category) item.category = String(args.category)
+  return { kind: 'changed', area, action, tool: name, item }
 }
 
 const HM = { type: 'string', description: 'HH:MM' }
@@ -69,13 +84,14 @@ const TOOLS = [
       + 'Combineer alles in één aanroep (ook onderwerp/punten). Agenda op pc = weekweergave met de dag opgelicht. '
       + 'section = zichtbare kaarttitel(s) om op te lichten, bv. dashboard: Vandaag, Volgende, Geld, Werkuren, Deadlines, Nog in te plannen, Komende dagen; '
       + 'recap: De dag in uren, Gepland tegenover gedaan, Studeren, Doelen voor vandaag; geld: Nog over deze maand, Vandaag, Deze week, Inkomsten, Prognose, Spaarstreak, Rekeningen. '
-      + 'tab = tab om aan te klikken, bv. geld: Enveloppen, Jaar, Home; recap: Vandaag, Week, Geschiedenis.',
+      + 'tab = tab om aan te klikken, bv. geld: Enveloppen, Jaar, Home; recap: Vandaag, Week, Geschiedenis. '
+      + 'Geld: category opent een envelop, date (+ ids) opent de uitgaven van die dag met die uitgaven opgelicht. Taken: view taken + ids. Notitie: view note + id + lines.',
     inputSchema: {
       type: 'object',
       properties: {
         view: { type: 'string', enum: ['agenda', 'task', 'note', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'] },
         date: { type: 'string', description: 'YYYY-MM-DD (agenda)' },
-        ids: { type: 'array', items: { type: 'string' }, description: 'agenda: items om op te lichten: feed:<id>, event:<id> of task:<id>' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Items oplichten. agenda: feed:<id>, event:<id> of task:<id>; taken: task:<id> (takenlijst); geld: uitgave-ids' },
         type: { type: 'string', description: 'agenda: alle items van dit type in beeld oplichten (Werk, School, Sport…)' },
         slot: { type: 'object', properties: { start: HM, end: HM }, description: 'agenda: tijdvak op date oplichten' },
         proposal: { type: 'object', properties: { title: { type: 'string' }, type: { type: 'string' } }, description: 'agenda + slot: voorstel als spook-blok; de gebruiker accepteert (wordt een taak) of weigert' },
@@ -84,6 +100,8 @@ const TOOLS = [
         section: { type: 'array', items: { type: 'string' }, description: 'Kaarttitel(s) om op te lichten' },
         tab: { type: 'string', description: 'Tab om aan te klikken' },
         folder: { type: 'string', description: 'notities: map openen' },
+        category: { type: 'string', description: 'geld: envelop/categorie openen (naam of id, bv. "Eten & drinken" of "eten")' },
+        lines: { type: 'array', items: { type: 'string' }, description: 'note (+ id): regels/checklistpunten om op te lichten (tekst)' },
         title: { type: 'string', description: 'Onderwerp voor het paneel' },
         points: { type: 'array', items: { type: 'string' }, description: 'Kernpunten (vervangt de lijst, max ~6)' },
         log: { type: 'string', description: 'Eén logregel' },
@@ -122,6 +140,8 @@ async function callTool(uid, name, args = {}) {
       ids: Array.isArray(args.ids) ? args.ids.map(String).slice(0, 30) : undefined, type: args.type || undefined,
       slot: args.slot || undefined, proposal: args.proposal?.title ? { title: String(args.proposal.title), type: args.proposal.type || undefined } : undefined,
       scroll_to: isHm(args.scroll_to) ? args.scroll_to : undefined, section, tab: args.tab || undefined, folder: args.folder || undefined,
+      category: args.category ? String(args.category) : undefined,
+      lines: Array.isArray(args.lines) ? args.lines.map(String).slice(0, 12) : undefined,
     } : null
     return { ok: await broadcast(uid, [show, topicOf(args)]) }
   }
