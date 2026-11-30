@@ -400,7 +400,7 @@ const LIVE_TOOL_NAMES = new Set([
   'create_event', 'update_event',
   'list_tasks', 'create_task', 'update_task', 'complete_task', 'close_day',
   'list_notes', 'get_note', 'create_note', 'update_note',
-  'get_overview', 'add_expense', 'get_bank_balances', 'get_recap', 'get_study_overview',
+  'get_overview', 'add_expense', 'get_bank_balances', 'get_recap', 'get_focus_overview',
 ])
 
 // Ultracompacte tool-schema's voor Live (scheelt ~2.500 tokens op elke gespreksbeurt!)
@@ -537,10 +537,16 @@ async function fetchLiveSnapshotText(anchors) {
 
   const lines = []
   if (today) {
-    const openN = (today.tasks?.open?.length || 0) + (today.tasks?.urgent?.length || 0)
+    // by_daypart bevat alle open eenmalige taken van vandaag (urgente zitten daar ook in)
+    const openN = Object.values(today.tasks?.by_daypart || {}).reduce((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0)
+    const urgentN = today.tasks?.urgent?.length || 0
     const lateN = today.tasks?.overdue?.length || 0
-    const nextIt = today.next ? `${today.next.title || today.next.name || ''} (${today.next.start || ''})` : 'geen'
-    lines.push(`Vandaag: ${openN} open taken, ${lateN} te laat, volgende: ${nextIt}.`)
+    const n = today.next
+    const startHM = n && Number.isFinite(n.starts_in_min)
+      ? new Date(Date.now() + n.starts_in_min * 60000).toLocaleTimeString('nl-NL', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
+      : ''
+    const nextIt = n ? `${n.title || ''}${startHM ? ` om ${startHM}` : ''}${n.leave_at ? `, vertrek ${n.leave_at}` : ''}` : 'geen'
+    lines.push(`Vandaag: ${openN} open taken (${urgentN} urgent), ${lateN} te laat, volgende afspraak: ${nextIt}.`)
   }
   const agendaItems = Array.isArray(week?.items) ? week.items : (Array.isArray(week) ? week : [])
   if (agendaItems.length) {
@@ -584,8 +590,12 @@ async function handleLiveSession(uid, body) {
   ])
   const tabLine = body.activeTab ? `Open scherm: ${body.activeTab}.` : ''
 
+  // Native-audio modellen kiezen zelf een taal op basis van de audio (bv. Spaans bij korte/ruisige fragmenten).
+  // Google raadt deze vaste Engelse zin aan om de taal vast te zetten; staat bovenaan én onderaan.
+  const LANG_LOCK = 'RESPOND IN DUTCH. YOU MUST RESPOND UNMISTAKABLY IN DUTCH (nl-NL), even if the audio is short, unclear or sounds like another language.'
   const systemPrompt = [
-    `Je bent Jarvis, Fachri's snelle spraakassistent in Hypex. Spreek UITSLUITEND natuurlijk, kort en scherp Nederlands (nl-NL) — nooit Duits of Engels (1-2 zinnen, geen opsommingen).`,
+    LANG_LOCK,
+    `Je bent Jarvis, Fachri's snelle spraakassistent in Hypex. Spreek altijd natuurlijk, kort en scherp Nederlands (1-2 zinnen, geen opsommingen). Fachri spreekt Nederlands; versta je hem niet goed, vraag het dan kort in het Nederlands.`,
     `Nu: ${weekday} (${date}), ${time}. ${tabLine}`,
     `Kalender-ankers: vandaag=${anchors.today}, morgen=${anchors.tomorrow}, deze week=${anchors.thisMon} t/m ${anchors.thisSun}, volgende week=${anchors.nextMon} t/m ${anchors.nextSun}.`,
     `Regels:`,
@@ -596,6 +606,8 @@ async function handleLiveSession(uid, body) {
     ``,
     `SNAPSHOT:`,
     snapText,
+    ``,
+    LANG_LOCK,
   ].join('\n')
 
   live.broadcast(uid, { kind: 'jarvis', phase: 'listening', monthSpend: spend.usd }).catch(() => {})
@@ -618,6 +630,8 @@ async function handleToolCalls(uid, body) {
   live.broadcast(uid, { kind: 'jarvis', phase: 'thinking' }).catch(() => {})
   const responses = await Promise.all(calls.map(async (c) => {
     const name = String(c.name || '')
+    // Alleen de tools die het Live-model te zien krijgt mogen uitgevoerd worden
+    if (!LIVE_TOOL_NAMES.has(name)) return { id: c.id, name, response: { error: `Tool ${name} is niet beschikbaar in Jarvis Live` } }
     try {
       const res = await mcp.callTool(name, c.args || {})
       const compact = mcp.compactOut(res, name) ?? { ok: true }
