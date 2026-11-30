@@ -189,13 +189,22 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
   }, [liveShow?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const itemCat = (item) => item.type === 'lesson' ? 'school' : item.type === 'work' ? 'werk'
     : item.type === 'event' ? eventCategory(item.data) : item.type === 'task' ? taskCategory(item.data) : null
+  const TYPE_ALIAS = {
+    work: 'werk', werkdag: 'werk', werkdagen: 'werk', werkdienst: 'werk', werkdiensten: 'werk', jumbo: 'werk', wdk: 'werk',
+    studie: 'school', college: 'school', colleges: 'school', les: 'school', lessen: 'school', mijnx: 'school',
+    gym: 'sport', training: 'sport', sporten: 'sport',
+    persoonlijk: 'prive', privé: 'prive',
+  }
   const liveMatch = (item) => {
     if (!liveHL) return false
     if (liveHL.keys.size && liveHL.keys.has(getItemHighlightKey(item))) return true
     if (!liveHL.types.length) return false
     const cat = itemCat(item)
     const label = (CATEGORIES[cat]?.label || '').toLowerCase()
-    return liveHL.types.some(t => t === cat || t === label)
+    return liveHL.types.some(raw => {
+      const t = TYPE_ALIAS[raw] || raw
+      return t === cat || t === label
+    })
   }
   const acceptProposal = async () => {
     const p = liveHL?.proposal, sl = liveHL?.slot
