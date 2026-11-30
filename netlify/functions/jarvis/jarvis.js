@@ -174,57 +174,13 @@ function pcmToWav(pcmBuf, sampleRate = 24000, channels = 1, bitsPerSample = 16) 
   return Buffer.concat([header, pcmBuf])
 }
 
-// ── Tekst → Jarvis-stem: eerst snelle Cloud Chirp 3 HD (~0,4s, MP3, 1M/mnd gratis), fallback Gemini TTS ──
+// ── Tekst → Jarvis-stem: Gemini Native TTS (geen onnodige Cloud 401-poging meer) ──
 let cachedTtsModel = null
-let cloudTtsRetryAt = 0
-
-async function synthesizeCloudTts(clean, voice = 'Charon') {
-  const voiceName = /^nl-NL-/i.test(voice) ? voice : `nl-NL-Chirp3-HD-${voice || 'Charon'}`
-  const url = `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(KEY)}`
-  const r = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      input: { text: clean },
-      voice: { languageCode: 'nl-NL', name: voiceName },
-      audioConfig: { audioEncoding: 'MP3', speakingRate: 1.05 },
-    }),
-    signal: AbortSignal.timeout(8000),
-  })
-  const data = await r.json().catch(() => ({}))
-  if (!r.ok) {
-    const err = new Error(data?.error?.message || `Cloud TTS fout (${r.status})`)
-    err.status = r.status
-    throw err
-  }
-  if (!data.audioContent) throw new Error('Geen audio van Cloud TTS')
-  return {
-    audioBase64: data.audioContent,
-    mimeType: 'audio/mpeg',
-    model: voiceName,
-    usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 }, // 1M tekens/mnd gratis in Google Cloud TTS
-  }
-}
 
 async function synthesizeTts(text, voice = 'Charon') {
   const clean = cleanSpeechText(text).slice(0, 600)
   if (!clean) return null
 
-  // 1. Probeer eerst razendsnelle Cloud Chirp 3 HD TTS (~0,4s, MP3)
-  let cloudErr = null
-  if (Date.now() >= cloudTtsRetryAt) {
-    try {
-      return await synthesizeCloudTts(clean, voice)
-    } catch (e) {
-      cloudErr = `${e.status || 'err'}: ${String(e.message || '').slice(0, 60)}`
-      if (e.status === 403 || e.status === 401) cloudTtsRetryAt = Date.now() + 60000
-      console.warn('[jarvis] Cloud TTS overgeslagen, val terug op Gemini TTS:', e.status, e.message)
-    }
-  } else {
-    cloudErr = '403 (cooldown)'
-  }
-
-  // 2. Fallback: Gemini Native TTS (WAV)
   const payload = {
     contents: [{ parts: [{ text: clean }] }],
     generationConfig: {
@@ -274,7 +230,7 @@ async function synthesizeTts(text, voice = 'Charon') {
     audioBase64: outBase64,
     mimeType: outMime,
     model: usedModel,
-    cloudErr,
+    cloudErr: null,
     usage: { ...usage, costUsd: calcCost(usage, 'tts') },
   }
 }
