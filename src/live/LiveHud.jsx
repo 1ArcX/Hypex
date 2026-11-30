@@ -95,8 +95,9 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
   const lastReply = jarvis.liveReply
     ? { text: jarvis.liveReply, tools: jarvis.liveTools }
     : (remoteJarvis.reply ? { text: remoteJarvis.reply, tools: remoteJarvis.tools || [] } : null)
+  const heardText = jarvis.heard || (!jarvis.liveReply ? remoteJarvis.heard : '') || ''
   const activePhase = jarvis.phase !== 'idle' ? jarvis.phase : (remoteJarvis.phase || 'idle')
-  const empty = !topic.title && !topic.points.length && !log.length && !lastReply
+  const empty = !topic.title && !topic.points.length && !log.length && !lastReply && !heardText
   const statusText = PHASE_LABEL[activePhase] || STATUS[status] || status
   const dotClass = activePhase !== 'idle' ? `is-${activePhase}` : `is-${status}`
 
@@ -224,6 +225,13 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
 
           {status === 'error' && (
             <p className="hl-warn">Geen verbinding met het live-kanaal. Draai eenmalig de migratie <code>add_hypex_live.sql</code> in Supabase.</p>
+          )}
+
+          {heardText && (
+            <section className="hl-sec">
+              <div className="hl-mono">JIJ · VERSTAAN</div>
+              <div className="hl-heard">“{heardText}”</div>
+            </section>
           )}
 
           {lastReply && (

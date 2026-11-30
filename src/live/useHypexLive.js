@@ -38,6 +38,7 @@ export function useHypexLive(userId, handlers) {
         s.setJarvis({
           ...(p.phase !== undefined ? { phase: p.phase } : {}),
           ...(p.reply !== undefined ? { reply: p.reply } : {}),
+          ...(p.heard !== undefined ? { heard: p.heard } : {}),
           ...(Array.isArray(p.tools) ? { tools: p.tools } : {}),
           ...(typeof p.monthSpend === 'number' ? { monthSpend: p.monthSpend } : {}),
         })

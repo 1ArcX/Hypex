@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 64,
+    date: '2026-11-30',
+    title: 'Zien wat Jarvis verstaat',
+    items: [
+      { area: 'app', text: "In het Live-paneel staat nu onder \"Jij · verstaan\" wat Jarvis van je spraak heeft verstaan, live terwijl je praat. Zo zie je meteen of hij je verkeerd hoorde. Het verschijnt ook op je andere scherm." },
+    ],
+  },
+  {
     id: 63,
     date: '2026-11-30',
     title: 'Jarvis blijft Nederlands praten',

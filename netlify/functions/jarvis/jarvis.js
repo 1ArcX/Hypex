@@ -679,6 +679,7 @@ exports.handler = async (event) => {
         kind: 'jarvis',
         phase: body.phase || 'idle',
         ...(body.reply !== undefined ? { reply: body.reply } : {}),
+        ...(typeof body.heard === 'string' ? { heard: body.heard.slice(0, 500) } : {}),
         ...(Array.isArray(body.tools) ? { tools: body.tools } : {}),
       }).catch(() => {})
       return resp(200, { ok: true })
