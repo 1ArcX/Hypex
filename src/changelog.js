@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 60,
+    date: '2026-11-30',
+    title: 'Claude bewerkt notities zuiniger',
+    items: [
+      { area: 'notities', text: "Claude kan nu één checklistpunt afvinken of weer open zetten, een stukje tekst vervangen of een regel verwijderen. De hele notitie hoeft niet meer opnieuw verstuurd te worden." },
+      { area: 'notities', text: "Na een wijziging krijgt Claude alleen een korte bevestiging terug, en voor een checklist kan Claude alleen de open punten opvragen. Dat scheelt veel van je limiet." },
+    ],
+  },
+  {
     id: 59,
     date: '2026-11-30',
     title: 'Hypex Live: slimmer meekijken',
