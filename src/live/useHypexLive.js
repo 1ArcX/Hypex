@@ -34,6 +34,13 @@ export function useHypexLive(userId, handlers) {
       } else if (p.kind === 'topic') {
         s.setTopic(p)
         if (p.log) s.addLog(p.log)
+      } else if (p.kind === 'jarvis') {
+        s.setJarvis({
+          phase: p.phase || 'idle',
+          ...(p.reply !== undefined ? { reply: p.reply } : {}),
+          ...(Array.isArray(p.tools) ? { tools: p.tools } : {}),
+        })
+        if (p.reply) s.addLog(`Jarvis: ${p.reply.length > 72 ? p.reply.slice(0, 69) + '…' : p.reply}`)
       } else if (p.kind === 'show') {
         if (!s.on) return
         ref.current?.onShow?.(p) // App.showLive zet zelf liveStore.show (met omgerekende sleutels)

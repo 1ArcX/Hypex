@@ -3,11 +3,11 @@ import { supabase } from '../supabaseClient'
 import { useLiveStore } from './liveStore'
 
 // Hypex Jarvis spraakmotor:
-//  - Microfoonopname (MediaRecorder) + Web Audio RMS stiltedetectie (VAD) voor handsfree doorpraten
-//  - Stuurt audio (of tekst) naar /.netlify/functions/jarvis (Gemini 3 Flash / 3.1 Pro + alle 52 Hypex-tools)
-//  - Speelt Gemini Native TTS (WAV, stem Charon) af via Web Audio Analyser zodat de orb meepulseert
-//  - Valt bij een TTS-fout netjes terug op browser speechSynthesis (Nederlands)
-//  - Houdt geschat maandverbruik bij in localStorage met een harde stop bij $8,50 (zodat je gratis $10-credits nooit overlopen)
+//  - Ontgrendelt AudioContext direct bij je klik/tik (zodat iOS Safari / PWA altijd geluid afspeelt!)
+//  - Microfoonopname (MediaRecorder) + vlotte Web Audio RMS stiltedetectie (0,85 s) voor handsfree doorpraten
+//  - Stuurt audio (of tekst) + wantTts in één aanroep naar /.netlify/functions/jarvis
+//  - Speelt Gemini Native TTS (WAV) af via AudioContext.decodeAudioData + AnalyserNode (pulserende orb)
+//  - Houdt geschat maandverbruik bij in localStorage met een harde stop bij $8,50
 
 const MODEL_KEY = 'hypex_jarvis_model'
 const HF_KEY = 'hypex_jarvis_handsfree'
@@ -17,9 +17,9 @@ const MONTHLY_CAP_USD = 8.50
 
 const SPEECH_THRESHOLD = 0.022   // RMS waarboven we spraak herkennen
 const SILENCE_THRESHOLD = 0.015  // RMS waaronder we stilte tellen
-const SPEECH_MIN_MS = 140        // minimale spraakduur voordat stilte mag stoppen
-const SILENCE_STOP_MS = 1350     // stilteduur na spreken → automatisch versturen
-const IDLE_TIMEOUT_MS = 18000    // in handsfree: na 18 s stilte microfoon netjes uit
+const SPEECH_MIN_MS = 120        // minimale spraakduur voordat stilte mag stoppen
+const SILENCE_STOP_MS = 850      // snelle stiltedetectie → direct versturen
+const IDLE_TIMEOUT_MS = 16000    // in handsfree: na 16 s stilte microfoon netjes uit
 const MAX_RECORD_MS = 45000      // maximale opnamelengte per beurt
 
 const monthKey = () => SPEND_PREFIX + new Date().toISOString().slice(0, 7)
@@ -50,6 +50,13 @@ function blobToBase64(blob) {
   })
 }
 
+function base64ToArrayBuffer(b64) {
+  const bin = atob(b64)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return bytes.buffer
+}
+
 export function useJarvisVoice({ activePage } = {}) {
   const [phase, setPhase] = useState('idle') // idle | listening | thinking | speaking
   const [level, setLevel] = useState(0)      // 0..1 voor de pulserende orb
@@ -73,9 +80,8 @@ export function useJarvisVoice({ activePage } = {}) {
   const recorderRef = useRef(null)
   const chunksRef = useRef([])
   const audioCtxRef = useRef(null)
+  const srcNodeRef = useRef(null)
   const rafRef = useRef(0)
-  const audioElRef = useRef(null)
-  const audioUrlRef = useRef(null)
   const abortRef = useRef(null)
   const silentStreakRef = useRef(0)
   const unmountedRef = useRef(false)
@@ -97,28 +103,35 @@ export function useJarvisVoice({ activePage } = {}) {
     }
   }, [])
 
-  const stopPlayback = useCallback(() => {
-    if (audioElRef.current) {
-      try { audioElRef.current.pause(); audioElRef.current.src = '' } catch {}
-      audioElRef.current = null
+  // Direct aanroepen binnen een gebruikers-tik zodat iOS Safari audio voor de hele sessie vrijgeeft
+  const unlockAudio = useCallback(() => {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext
+      if (!Ctx) return null
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') audioCtxRef.current = new Ctx()
+      const ctx = audioCtxRef.current
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+      const silentBuf = ctx.createBuffer(1, 1, 22050)
+      const s = ctx.createBufferSource()
+      s.buffer = silentBuf
+      s.connect(ctx.destination)
+      s.start(0)
+      return ctx
+    } catch {
+      return null
     }
-    if (audioUrlRef.current) {
-      try { URL.revokeObjectURL(audioUrlRef.current) } catch {}
-      audioUrlRef.current = null
+  }, [])
+
+  const stopPlayback = useCallback(() => {
+    if (srcNodeRef.current) {
+      try { srcNodeRef.current.onended = null; srcNodeRef.current.stop(); srcNodeRef.current.disconnect() } catch {}
+      srcNodeRef.current = null
     }
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       try { window.speechSynthesis.cancel() } catch {}
     }
     stopMeter()
   }, [stopMeter])
-
-  const getAudioCtx = () => {
-    const Ctx = window.AudioContext || window.webkitAudioContext
-    if (!Ctx) return null
-    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') audioCtxRef.current = new Ctx()
-    if (audioCtxRef.current.state === 'suspended') audioCtxRef.current.resume().catch(() => {})
-    return audioCtxRef.current
-  }
 
   const callJarvisApi = async (payload, signal) => {
     const { data } = await supabase.auth.getSession()
@@ -135,7 +148,7 @@ export function useJarvisVoice({ activePage } = {}) {
     return json
   }
 
-  // Browser TTS fallback als Gemini TTS een keer faalt
+  // Fallback als Gemini TTS niet lukte (op desktop werkt dit altijd; op iOS alleen bij gebruikersinteractie)
   const speakFallback = (text) => new Promise((resolve) => {
     if (typeof window === 'undefined' || !window.speechSynthesis) return resolve()
     try {
@@ -155,67 +168,51 @@ export function useJarvisVoice({ activePage } = {}) {
     }
   })
 
-  // Gemini Native TTS (WAV) afspelen + orb laten pulseren op de stem
-  const speakReply = useCallback(async (text, signal) => {
-    if (!text || mutedRef.current) return
+  // Speel WAV af via de al ontgrendelde AudioContext (werkt ook op iPhone Safari / PWA!)
+  const playAudioBase64 = useCallback(async (audioBase64, fallbackText) => {
+    if (!audioBase64) {
+      if (fallbackText) await speakFallback(fallbackText)
+      return
+    }
     setPhase('speaking')
     try {
-      const tts = await callJarvisApi({ mode: 'tts', text, voice: 'Charon' }, signal)
-      if (tts?.usage?.costUsd) setMonthSpend(addSpend(tts.usage.costUsd))
-      if (signal?.aborted || unmountedRef.current) return
+      const ctx = unlockAudio()
+      if (!ctx) throw new Error('Geen AudioContext')
+      if (ctx.state === 'suspended') await ctx.resume()
+      const arrayBuf = base64ToArrayBuffer(audioBase64)
+      const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0))
 
-      const bin = atob(tts.audioBase64)
-      const bytes = new Uint8Array(bin.length)
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-      const blob = new Blob([bytes], { type: tts.mimeType || 'audio/wav' })
-      const url = URL.createObjectURL(blob)
-      audioUrlRef.current = url
+      const source = ctx.createBufferSource()
+      source.buffer = audioBuf
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      source.connect(analyser)
+      analyser.connect(ctx.destination)
+      srcNodeRef.current = source
 
-      const el = new Audio(url)
-      el.crossOrigin = 'anonymous'
-      audioElRef.current = el
-
-      // Koppel aan Web Audio Analyser voor levendige orb-puls
-      let srcNode = null
-      try {
-        const ctx = getAudioCtx()
-        if (ctx) {
-          srcNode = ctx.createMediaElementSource(el)
-          const analyser = ctx.createAnalyser()
-          analyser.fftSize = 256
-          srcNode.connect(analyser)
-          analyser.connect(ctx.destination)
-          const buf = new Uint8Array(analyser.frequencyBinCount)
-          const tick = () => {
-            if (!audioElRef.current || audioElRef.current.paused) { setLevel(0); return }
-            analyser.getByteTimeDomainData(buf)
-            let sum = 0
-            for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v }
-            const rms = Math.sqrt(sum / buf.length)
-            setLevel(Math.min(1, rms * 4.5))
-            rafRef.current = requestAnimationFrame(tick)
-          }
-          rafRef.current = requestAnimationFrame(tick)
-        }
-      } catch {}
+      const buf = new Uint8Array(analyser.frequencyBinCount)
+      const tick = () => {
+        if (srcNodeRef.current !== source) { setLevel(0); return }
+        analyser.getByteTimeDomainData(buf)
+        let sum = 0
+        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v }
+        setLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4.5))
+        rafRef.current = requestAnimationFrame(tick)
+      }
+      rafRef.current = requestAnimationFrame(tick)
 
       await new Promise((resolve) => {
-        el.onended = resolve
-        el.onerror = resolve
-        el.play().catch(resolve)
+        source.onended = resolve
+        source.start(0)
       })
-      stopMeter()
-      if (srcNode) try { srcNode.disconnect() } catch {}
     } catch (e) {
-      if (e?.name === 'AbortError' || signal?.aborted) return
-      console.warn('[jarvis] Gemini TTS fallback:', e.message)
-      await speakFallback(text)
+      console.warn('[jarvis] AudioContext playback fallback:', e.message)
+      if (fallbackText) await speakFallback(fallbackText)
     } finally {
       stopPlayback()
     }
-  }, [stopMeter, stopPlayback])
+  }, [stopPlayback, unlockAudio])
 
-  // Forward ref voor handsfree doorluisteren
   const startListeningRef = useRef(null)
 
   const sendTurn = useCallback(async ({ audio, text, fromHandsfree }) => {
@@ -232,7 +229,7 @@ export function useJarvisVoice({ activePage } = {}) {
     const ac = new AbortController()
     abortRef.current = ac
 
-    const history = messagesRef.current.slice(-10).map(m => ({ role: m.role, text: m.text }))
+    const history = messagesRef.current.slice(-8).map(m => ({ role: m.role, text: m.text }))
 
     try {
       const res = await callJarvisApi({
@@ -242,6 +239,8 @@ export function useJarvisVoice({ activePage } = {}) {
         history,
         model: modelRef.current,
         activeTab: activePageRef.current,
+        wantTts: !mutedRef.current,
+        voice: 'Charon',
       }, ac.signal)
 
       if (ac.signal.aborted || unmountedRef.current) return
@@ -263,17 +262,22 @@ export function useJarvisVoice({ activePage } = {}) {
       const userLabel = text ? text.trim() : 'Spraakbericht'
       setMessages(prev => [...prev.slice(-12), { role: 'user', text: userLabel, at: now - 1 }, { role: 'model', text: res.reply, tools: res.toolsUsed || [], at: now }])
       useLiveStore.getState().bump()
-      useLiveStore.getState().addLog(`Jarvis: ${res.reply.length > 72 ? res.reply.slice(0, 69) + '…' : res.reply}`)
+      useLiveStore.getState().setJarvis({ phase: !mutedRef.current ? 'speaking' : 'idle', reply: res.reply, tools: res.toolsUsed || [] })
 
-      await speakReply(res.reply, ac.signal)
+      if (res.ttsError) setError(`Stem-fout: ${res.ttsError}`)
+
+      if (!mutedRef.current) {
+        await playAudioBase64(res.audioBase64, res.reply)
+      }
       if (ac.signal.aborted || unmountedRef.current) return
+      useLiveStore.getState().setJarvis({ phase: 'idle' })
 
       if (handsfreeRef.current && !wantCancelRef.current) {
         setTimeout(() => {
           if (!unmountedRef.current && !wantCancelRef.current && phaseRef.current !== 'listening') {
             startListeningRef.current?.(true)
           }
-        }, 280)
+        }, 250)
       } else {
         setPhase('idle')
         releaseMic()
@@ -284,7 +288,7 @@ export function useJarvisVoice({ activePage } = {}) {
       setPhase('idle')
       releaseMic()
     }
-  }, [releaseMic, speakReply])
+  }, [playAudioBase64, releaseMic])
 
   const startListening = useCallback(async (fromHandsfree = false) => {
     setError('')
@@ -351,9 +355,9 @@ export function useJarvisVoice({ activePage } = {}) {
       sendTurn({ audio: { mimeType: blob.type || 'audio/webm', data }, fromHandsfree })
     }
 
-    // Web Audio meter + stiltedetectie
+    // Web Audio meter + snelle stiltedetectie
     try {
-      const ctx = getAudioCtx()
+      const ctx = unlockAudio()
       if (ctx) {
         const src = ctx.createMediaStreamSource(stream)
         const analyser = ctx.createAnalyser()
@@ -403,8 +407,8 @@ export function useJarvisVoice({ activePage } = {}) {
     } catch {}
 
     setPhase('listening')
-    rec.start(250)
-  }, [releaseMic, sendTurn, stopMeter, stopPlayback])
+    rec.start(200)
+  }, [releaseMic, sendTurn, stopMeter, stopPlayback, unlockAudio])
 
   startListeningRef.current = startListening
 
@@ -417,10 +421,12 @@ export function useJarvisVoice({ activePage } = {}) {
     stopPlayback()
     releaseMic()
     setPhase('idle')
+    useLiveStore.getState().setJarvis({ phase: 'idle' })
   }, [releaseMic, stopPlayback])
 
-  // Hoofdknop: idle → luisteren | listening → direct versturen | speaking → onderbreken & luisteren | thinking → annuleren
+  // Hoofdknop: ontgrendel audio ALTIJD synchroon binnen de tik (vereist op iOS Safari!)
   const toggleMic = useCallback(() => {
+    unlockAudio()
     const p = phaseRef.current
     if (p === 'idle') {
       silentStreakRef.current = 0
@@ -436,11 +442,12 @@ export function useJarvisVoice({ activePage } = {}) {
     } else if (p === 'thinking') {
       stopAll()
     }
-  }, [startListening, stopAll])
+  }, [startListening, stopAll, unlockAudio])
 
   const sendText = useCallback((text) => {
     const clean = String(text || '').trim()
     if (!clean || phaseRef.current === 'thinking') return
+    unlockAudio()
     stopPlayback()
     if (recorderRef.current && recorderRef.current.state === 'recording') {
       wantCancelRef.current = true
@@ -449,7 +456,7 @@ export function useJarvisVoice({ activePage } = {}) {
     wantCancelRef.current = false
     silentStreakRef.current = 0
     sendTurn({ text: clean, fromHandsfree: false })
-  }, [sendTurn, stopPlayback])
+  }, [sendTurn, stopPlayback, unlockAudio])
 
   const resetChat = useCallback(() => {
     stopAll()

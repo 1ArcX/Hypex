@@ -55,7 +55,7 @@ const PHASE_LABEL = {
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
 
 export default function LiveHud({ onClose, isMobile, activePage }) {
-  const { status, topic, log, toasts, pulse } = useLiveStore()
+  const { status, topic, log, toasts, pulse, jarvis: remoteJarvis } = useLiveStore()
   const jarvis = useJarvisVoice({ activePage })
   const [draft, setDraft] = useState('')
   const [collapsed, setCollapsed] = useState(() => {
@@ -70,6 +70,14 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
     return () => clearTimeout(t)
   }, [pulse])
 
+  // Remote status (als je op je telefoon praat) na max 12s netjes terugzetten naar idle
+  useEffect(() => {
+    if (remoteJarvis.phase === 'idle' || jarvis.phase !== 'idle') return
+    const ms = remoteJarvis.phase === 'thinking' ? 20000 : 10000
+    const t = setTimeout(() => useLiveStore.getState().setJarvis({ phase: 'idle' }), ms)
+    return () => clearTimeout(t)
+  }, [remoteJarvis.phase, remoteJarvis.at, jarvis.phase])
+
   // Alt + J: direct praten of Jarvis onderbreken (zolang Live open is)
   useEffect(() => {
     const onKey = (e) => {
@@ -82,10 +90,14 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [jarvis.toggleMic])
 
-  const lastReply = [...jarvis.messages].reverse().find(m => m.role === 'model')
+  const localReply = [...jarvis.messages].reverse().find(m => m.role === 'model')
+  const lastReply = (remoteJarvis.reply && (!localReply || remoteJarvis.at >= localReply.at))
+    ? { text: remoteJarvis.reply, tools: remoteJarvis.tools || [], at: remoteJarvis.at }
+    : localReply
+  const activePhase = jarvis.phase !== 'idle' ? jarvis.phase : (remoteJarvis.phase || 'idle')
   const empty = !topic.title && !topic.points.length && !log.length && !lastReply
-  const statusText = PHASE_LABEL[jarvis.phase] || STATUS[status] || status
-  const dotClass = jarvis.phase !== 'idle' ? `is-${jarvis.phase}` : `is-${status}`
+  const statusText = PHASE_LABEL[activePhase] || STATUS[status] || status
+  const dotClass = activePhase !== 'idle' ? `is-${activePhase}` : `is-${status}`
 
   const submitDraft = (e) => {
     e.preventDefault()
@@ -110,7 +122,7 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
       {collapsed ? (
         <div className="hl-collapsed-stack">
           <button type="button" className="hl-orb-btn" onClick={() => setCol(false)} aria-label="Jarvis-paneel openen" title="Hypex Jarvis openen">
-            <LiveOrb size={isMobile ? 46 : 54} pulse={pulse} status={status} phase={jarvis.phase} level={jarvis.level} />
+            <LiveOrb size={isMobile ? 46 : 54} pulse={pulse} status={status} phase={activePhase} level={jarvis.level} />
           </button>
           <button
             type="button"
@@ -125,7 +137,7 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
       ) : (
         <aside className="hl-panel" aria-live="polite">
           <div className="hl-panel-head">
-            <LiveOrb size={46} pulse={pulse} status={status} phase={jarvis.phase} level={jarvis.level} />
+            <LiveOrb size={46} pulse={pulse} status={status} phase={activePhase} level={jarvis.level} />
             <div style={{ minWidth: 0, flex: 1 }}>
               <div className="hl-name">Jarvis</div>
               <div className="hl-mono hl-sub"><span className={`hl-dot ${dotClass}`} /> {statusText}</div>
