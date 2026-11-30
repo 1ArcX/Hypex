@@ -32,15 +32,17 @@ function downsampleToInt16(float32, inputRate, targetRate = 16000) {
     }
     return out
   }
+  // Middelen over elk venster = simpel laagdoorlaatfilter, zodat hoge tonen niet als vervorming
+  // terugvouwen (lineair interpoleren zonder filter maakte je stem slecht verstaanbaar voor Gemini)
   const ratio = inputRate / targetRate
   const len = Math.max(1, Math.floor(float32.length / ratio))
   const out = new Int16Array(len)
   for (let i = 0; i < len; i++) {
-    const idx = i * ratio
-    const lo = Math.floor(idx)
-    const hi = Math.min(float32.length - 1, lo + 1)
-    const frac = idx - lo
-    const s = Math.max(-1, Math.min(1, float32[lo] * (1 - frac) + float32[hi] * frac))
+    const from = Math.floor(i * ratio)
+    const to = Math.min(float32.length, Math.max(from + 1, Math.floor((i + 1) * ratio)))
+    let acc = 0
+    for (let j = from; j < to; j++) acc += float32[j]
+    const s = Math.max(-1, Math.min(1, acc / (to - from)))
     out[i] = s < 0 ? s * 0x8000 : s * 0x7fff
   }
   return out
@@ -128,6 +130,8 @@ export function useJarvisLive({ activePage } = {}) {
   const timerRef = useRef(null)
   const idleTimerRef = useRef(null)
   const turnTextRef = useRef('')
+  const modelTurnRef = useRef(false) // Jarvis is aan het antwoorden (van eerste audio tot turnComplete)
+  const lastModelAudioRef = useRef(0)
   const heardRef = useRef('')
   const heardFreshRef = useRef(true) // volgende inputTranscription begint een nieuwe zin
   const turnToolsRef = useRef([])
@@ -214,6 +218,7 @@ export function useJarvisLive({ activePage } = {}) {
       captureCtxRef.current = null
     }
     flushPlayback()
+    modelTurnRef.current = false
     if (wsRef.current) {
       try { wsRef.current.onclose = null; wsRef.current.onerror = null; wsRef.current.close() } catch {}
       wsRef.current = null
@@ -278,12 +283,21 @@ export function useJarvisLive({ activePage } = {}) {
   // Start microfoon-streaming (16kHz Int16 PCM chunks elke ~100ms)
   const startMicStream = useCallback((stream) => {
     const Ctx = window.AudioContext || window.webkitAudioContext
-    const ctx = new Ctx()
+    // Liefst direct op 16 kHz: dan resamplet de browser zelf met een goed filter.
+    // Firefox weigert een mic-bron met een andere samplerate → terugval op de standaard.
+    let ctx, source
+    try {
+      ctx = new Ctx({ sampleRate: 16000 })
+      source = ctx.createMediaStreamSource(stream)
+    } catch {
+      try { ctx?.close() } catch {}
+      ctx = new Ctx()
+      source = ctx.createMediaStreamSource(stream)
+    }
     captureCtxRef.current = ctx
     if (ctx.state === 'suspended') ctx.resume().catch(() => {})
 
-    const source = ctx.createMediaStreamSource(stream)
-    const processor = ctx.createScriptProcessor(4096, 1, 1)
+    const processor = ctx.createScriptProcessor(ctx.sampleRate <= 16000 ? 2048 : 4096, 1, 1)
     processorRef.current = processor
 
     // Demper op 0 zodat we onszelf niet terughoren via de speaker
@@ -300,6 +314,19 @@ export function useJarvisLive({ activePage } = {}) {
     let activeUntil = Date.now() + 3000 // eerste 3s na verbinden direct open
     let streamActive = true
     let echoBlockUntil = 0
+    const ECHO_TAIL_MS = 700   // nagalm in de kamer + speaker-uitloop
+    const POST_GATE_MS = 1200  // direct na Jarvis een strengere drempel tegen restecho
+    const POST_GATE_RMS = 0.035
+
+    // Tot wanneer (Date.now()) komt Jarvis echt nog uit de speaker? Ingeplande audio + output-latency
+    // (Bluetooth/Windows-buffer loopt 100–300 ms achter op ctx.currentTime).
+    const playbackEndsAt = () => {
+      const pc = playCtxRef.current
+      if (!pc || pc.state === 'closed') return 0
+      const remain = Math.max(0, nextPlayAtRef.current - pc.currentTime)
+      const lat = (pc.outputLatency || 0) + (pc.baseLatency || 0)
+      return remain > 0 || activeSourcesRef.current.size > 0 ? Date.now() + (remain + lat) * 1000 : 0
+    }
 
     const sendChunk = (ws, int16) => {
       try {
@@ -316,9 +343,13 @@ export function useJarvisLive({ activePage } = {}) {
       if (!ws || ws.readyState !== WebSocket.OPEN || micMutedRef.current) return
 
       const now = Date.now()
-      // Blokkeer microfoon-upload zolang Jarvis zelf praat (+ 400ms echo-uitloop) zodat hij op iPad/telefoon nooit zichzelf hoort!
-      if (activeSourcesRef.current.size > 0) {
-        echoBlockUntil = now + 400
+      // Blokkeer microfoon-upload zolang Jarvis praat: tijdens zijn hele beurt (ook in gaatjes tussen
+      // binnenkomende audio), tot de speaker echt klaar is, plus nagalm. Anders hoort hij zichzelf.
+      const playEnd = playbackEndsAt()
+      const inTurn = modelTurnRef.current && now - lastModelAudioRef.current < 8000 // vangnet als turnComplete uitblijft
+      if (inTurn || playEnd > now) {
+        echoBlockUntil = Math.max(echoBlockUntil, Math.max(playEnd, now) + ECHO_TAIL_MS)
+        activeUntil = 0
         pcmQueue = []
         pcmSamples = 0
         preRoll.length = 0
@@ -342,7 +373,8 @@ export function useJarvisLive({ activePage } = {}) {
 
       setLevel(Math.min(1, rms * 6))
       if (rms > 0.022) resetIdleWatch()
-      if (rms > GATE_RMS) activeUntil = now + HANG_MS
+      const gate = now < echoBlockUntil + POST_GATE_MS ? POST_GATE_RMS : GATE_RMS
+      if (rms > gate) activeUntil = now + HANG_MS
 
       const down = downsampleToInt16(input, ctx.sampleRate, 16000)
       pcmQueue.push(down)
@@ -522,6 +554,7 @@ export function useJarvisLive({ activePage } = {}) {
 
       // Direct stoppen met praten als jij door Jarvis heen praat!
       if (sc.interrupted) {
+        modelTurnRef.current = false
         flushPlayback()
         turnTextRef.current = ''
         setPhase('listening')
@@ -548,11 +581,14 @@ export function useJarvisLive({ activePage } = {}) {
       for (const p of parts) {
         if (p?.inlineData?.data && /audio\/pcm/i.test(p.inlineData.mimeType || 'audio/pcm')) {
           resetIdleWatch()
+          modelTurnRef.current = true
+          lastModelAudioRef.current = Date.now()
           enqueuePcm24k(p.inlineData.data)
         }
       }
 
       if (sc.turnComplete) {
+        modelTurnRef.current = false
         const finalText = cleanTranscript(turnTextRef.current)
         const finalTools = [...turnToolsRef.current]
         const finalHeard = cleanTranscript(heardRef.current)
