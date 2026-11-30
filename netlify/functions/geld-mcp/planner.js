@@ -515,8 +515,8 @@ const TOOLS = [
   { name: 'list_types', description: 'Types (categorieën) voor taken en agenda-items, met kleur.', inputSchema: S({}), annotations: RO },
   { name: 'list_notes', description: 'Notities (titel, map, vastgezet, afgevinkt, laatst bewerkt, begin van de tekst). Nieuwste eerst.',
     inputSchema: S({ folder: str('Mapnaam of id'), search: str('Zoek in titel en inhoud'), limit: num('Max. aantal (standaard 50)') }), annotations: RO },
-  { name: 'get_note', description: 'Volledige notitie. Inhoud is platte tekst: "# kop", "- [ ] taak", "- [x] gedaan", "- opsomming", "1. genummerd".',
-    inputSchema: S({ id: str('Notitie-id') }, ['id']), annotations: RO },
+  { name: 'get_note', description: 'Notitie. Inhoud is platte tekst: "# kop", "- [ ] taak", "- [x] gedaan", "- opsomming", "1. genummerd". only_open = alleen de open checklistpunten (met regelnummer), scheelt tokens.',
+    inputSchema: S({ id: str('Notitie-id'), only_open: bool('Alleen open checklistpunten teruggeven') }, ['id']), annotations: RO },
   { name: 'list_note_folders', description: 'Notitiemappen (naam, aantal notities, afvinkbaar).', inputSchema: S({}), annotations: RO },
 
   { name: 'close_day', description: 'Dag afsluiten: wat is gedaan (taken + routines met tijd), wat bleef liggen (eenmalige taken van die dag + te laat), welke routines niet zijn gedaan, en of de recap al is ingevuld. Met apply=true worden de blijven-liggen taken verplaatst naar move_to (standaard de dag erna); vraag daar eerst bevestiging voor en noem welke taken.',
@@ -541,14 +541,20 @@ const TOOLS = [
       all_day: bool('Hele dag'), type: str('Type (naam of key)'), hidden: bool('Verbergen'), note: str('Eigen notitie'), travel_before: num('Reistijd heen (min)'), travel_after: num('Reistijd terug (min)'), reset: bool('Terug naar origineel') }, ['id']) },
   { name: 'create_note', description: 'Nieuwe notitie (inhoud als platte tekst, bv. "- [ ] melk"). Vraag eerst bevestiging.',
     inputSchema: S({ title: str('Titel (eerste regel)'), content: str('Inhoud'), folder: str('Mapnaam of id (leeg = Notities)') }, ['title']) },
-  { name: 'update_note', description: 'Notitie aanpassen: titel, inhoud vervangen, of append om regels toe te voegen (bv. aan een boodschappenlijst); map, vastzetten, afvinken. Vraag eerst bevestiging.',
-    inputSchema: S({ id: str('Notitie-id'), title: str('Titel'), content: str('Nieuwe volledige inhoud'), append: str('Regels om onderaan toe te voegen'), folder: str('Mapnaam of id ("" = geen map)'),
-      pinned: bool('Vastzetten'), done: bool('Afgevinkt (alleen in afvinkbare mappen zichtbaar)') }, ['id']) },
+  { name: 'update_note', description: 'Notitie aanpassen. Stuur NIET de hele inhoud opnieuw voor kleine wijzigingen: gebruik check/uncheck (checklistpunt op tekst of regelnummer), '
+      + 'replace (stukje tekst vervangen), delete_lines of append. content = alles vervangen. Ook titel, map, vastzetten, afvinken. Geeft alleen een korte bevestiging terug. Vraag eerst bevestiging.',
+    inputSchema: S({ id: str('Notitie-id'), title: str('Titel'), content: str('Nieuwe volledige inhoud (alleen voor grote wijzigingen)'), append: str('Regels om onderaan toe te voegen'),
+      check: { type: 'array', items: { type: 'string' }, description: 'Checklistpunten afvinken: (deel van de) tekst of regelnummer, bv. "melk" of "3"' },
+      uncheck: { type: 'array', items: { type: 'string' }, description: 'Checklistpunten weer open zetten (tekst of regelnummer)' },
+      replace: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, with: { type: 'string' } }, required: ['find', 'with'] }, description: 'Tekst vervangen (eerste keer dat find voorkomt)' },
+      delete_lines: { type: 'array', items: { type: 'string' }, description: 'Regels verwijderen: (deel van de) tekst of regelnummer' },
+      folder: str('Mapnaam of id ("" = geen map)'), pinned: bool('Vastzetten'), done: bool('Afgevinkt (alleen in afvinkbare mappen zichtbaar)') }, ['id']) },
   { name: 'delete_note', description: 'Notitie definitief verwijderen. Vraag eerst bevestiging.', inputSchema: S({ id: str('Notitie-id') }, ['id']), annotations: DEL },
 ]
 const NAMES = new Set(TOOLS.map(t => t.name))
 
 const INSTRUCTIONS = 'Planner (Hypex Dash): agenda, werkuren, taken en notities. Tijdzone Europe/Amsterdam, datums YYYY-MM-DD, tijden HH:MM. ' +
+  'Notities: kleine wijzigingen met update_note check/uncheck/replace/delete_lines/append (nooit de hele inhoud opnieuw sturen); voor een checklist volstaat get_note only_open. Regelnummers tellen vanaf de eerste regel onder de titel. ' +
   'Begin met get_today voor de dag of list_agenda + list_tasks voor een periode; get_work_hours voor werkuren, get_time_overview voor waar de tijd heen gaat. ' +
   'Gebruik find_free_time voordat je iets inplant, en houd rekening met reistijd, werkdiensten en school. ' +
   'Feed-items (MijnX/WDK, id "feed:…") pas je alleen aan met update_feed_event; eigen items met update_event. ' +
@@ -631,6 +637,46 @@ const slimNote = (n, folders, full) => ({
   ...(full ? { content: n.content || '' } : { preview: String(n.content || '').replace(/\n+/g, ' · ').slice(0, 140) }),
   ...(n.content && /- \[[ xX]\]/.test(n.content) ? { checklist: `${(n.content.match(/- \[[xX]\]/g) || []).length}/${(n.content.match(/- \[[ xX]\]/g) || []).length}` } : {}),
 })
+
+/** Kleine notitie-bewerkingen zonder de hele inhoud: check/uncheck/replace/delete_lines. Regelnummer = 1-based. */
+function editNoteLines(content, args) {
+  let lines = String(content || '').split('\n')
+  const changed = [], not_found = []
+  const norm = (x) => String(x).toLowerCase().replace(/\s+/g, ' ').trim()
+  const bare = (t) => t.replace(/^\s*(- \[[ xX]\]|- |\d+\. |# )\s*/, '')
+  const find = (ref, pred) => {
+    if (typeof ref === 'number' || /^\d+$/.test(String(ref))) { const i = Number(ref) - 1; return i >= 0 && i < lines.length && pred(lines[i]) ? i : -1 }
+    const want = norm(ref)
+    const cands = lines.map((t, i) => [t, i]).filter(([t]) => pred(t))
+    const exact = cands.find(([t]) => norm(bare(t)) === want)
+    return (exact || cands.find(([t]) => norm(bare(t)).includes(want)) || [null, -1])[1]
+  }
+  for (const ref of args.check || []) {
+    const i = find(ref, t => /^\s*- \[ \]/.test(t))
+    if (i < 0) { if (find(ref, t => /^\s*- \[[xX]\]/.test(t)) < 0) not_found.push(String(ref)); continue } // al afgevinkt = prima
+    lines[i] = lines[i].replace('- [ ]', '- [x]'); changed.push(`afgevinkt: ${bare(lines[i])}`)
+  }
+  for (const ref of args.uncheck || []) {
+    const i = find(ref, t => /^\s*- \[[xX]\]/.test(t))
+    if (i < 0) { if (find(ref, t => /^\s*- \[ \]/.test(t)) < 0) not_found.push(String(ref)); continue }
+    lines[i] = lines[i].replace(/- \[[xX]\]/, '- [ ]'); changed.push(`weer open: ${bare(lines[i])}`)
+  }
+  for (const r of args.replace || []) {
+    const text = lines.join('\n')
+    const at = text.indexOf(String(r.find || ''))
+    if (!r.find || at < 0) { not_found.push(String(r.find || '(leeg)')); continue }
+    lines = (text.slice(0, at) + String(r.with ?? '') + text.slice(at + String(r.find).length)).split('\n')
+    changed.push(`vervangen: ${String(r.find).slice(0, 40)}`)
+  }
+  const del = []
+  for (const ref of args.delete_lines || []) {
+    const i = find(ref, () => true)
+    if (i < 0 || del.includes(i)) { if (i < 0) not_found.push(String(ref)); continue }
+    del.push(i); changed.push(`verwijderd: ${bare(lines[i]).slice(0, 40)}`)
+  }
+  if (del.length) lines = lines.filter((_, i) => !del.includes(i))
+  return { content: lines.join('\n'), changed, not_found }
+}
 
 async function callTool(sb, uid, name, args = {}) {
   const types = await loadTypes(sb, uid)
@@ -813,6 +859,12 @@ async function callTool(sb, uid, name, args = {}) {
     if (name === 'get_note') {
       const { data } = await sb.from('notes').select('*').eq('user_id', uid).eq('id', args.id).maybeSingle()
       need(data, 'Notitie niet gevonden')
+      if (args.only_open) {
+        const lines = String(data.content || '').split('\n')
+        const open = lines.map((t, i) => ({ line: i + 1, text: t })).filter(l => /^\s*- \[ \]/.test(l.text)).map(l => ({ line: l.line, text: l.text.replace(/^\s*- \[ \]\s*/, '') }))
+        const { content, ...rest } = slimNote(data, folders, true)
+        return { ...rest, open }
+      }
       return slimNote(data, folders, true)
     }
     let q = sb.from('notes').select('*').eq('user_id', uid)
@@ -1035,7 +1087,14 @@ async function callTool(sb, uid, name, args = {}) {
     const p = {}
     if (args.title !== undefined) p.title = String(args.title || '').slice(0, 300)
     if (args.content !== undefined) p.content = String(args.content || '')
-    if (args.append) { const base = p.content ?? n.content ?? ''; p.content = (base && !base.endsWith('\n') ? base + '\n' : base) + String(args.append).replace(/^\n+/, '') }
+    const changed = []
+    if (args.check || args.uncheck || args.replace || args.delete_lines) {
+      const r = editNoteLines(p.content ?? n.content ?? '', args)
+      p.content = r.content
+      changed.push(...r.changed)
+      if (r.not_found.length) throw new Error(`Niet gevonden in de notitie: ${r.not_found.join(', ')} (niets aangepast)`)
+    }
+    if (args.append) { const base = p.content ?? n.content ?? ''; p.content = (base && !base.endsWith('\n') ? base + '\n' : base) + String(args.append).replace(/^\n+/, ''); changed.push('regels toegevoegd') }
     if (args.folder !== undefined) p.folder_id = await folderId(sb, uid, args.folder)
     if (args.pinned !== undefined) p.pinned = !!args.pinned
     if (args.done !== undefined) p.done_at = args.done ? new Date().toISOString() : null
@@ -1043,7 +1102,10 @@ async function callTool(sb, uid, name, args = {}) {
     p.updated_at = new Date().toISOString()
     const { data, error } = await sb.from('notes').update(p).eq('id', n.id).eq('user_id', uid).select().single()
     if (error) throw new Error(error.message)
-    return { updated: { id: data.id, title: data.title, content: data.content } }
+    // Kort antwoord (tokens): geen volledige inhoud terug
+    const c = data.content || ''
+    const total = (c.match(/- \[[ xX]\]/g) || []).length
+    return { updated: { id: data.id, title: data.title }, ...(changed.length ? { changed } : {}), ...(total ? { checklist: `${(c.match(/- \[[xX]\]/g) || []).length}/${total}` } : {}) }
   }
   if (name === 'delete_note') {
     const { data, error } = await sb.from('notes').delete().eq('id', args.id).eq('user_id', uid).select().maybeSingle()
