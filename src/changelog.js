@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 65,
+    date: '2026-11-30',
+    title: 'Jarvis hoort zichzelf niet meer',
+    items: [
+      { area: 'app', text: "Jarvis herhaalt zichzelf niet meer. De microfoon blijft nu dicht tot hij echt uitgesproken is, ook als je speakers wat achterlopen, en daarna nog even tegen nagalm." },
+      { area: 'app', text: "Je stem gaat in betere kwaliteit naar Jarvis, zodat hij je beter verstaat." },
+    ],
+  },
+  {
     id: 64,
     date: '2026-11-30',
     title: 'Zien wat Jarvis verstaat',
