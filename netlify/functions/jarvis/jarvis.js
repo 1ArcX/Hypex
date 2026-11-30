@@ -393,14 +393,14 @@ async function handleTurn(uid, body) {
   }
 }
 
+// 20 kern-tools voor spraak (hypex_topic zit al in hypex_show; scheelt ~1.400 tokens op élke beurt)
 const LIVE_TOOL_NAMES = new Set([
-  'hypex_show', 'hypex_topic',
+  'hypex_show',
   'get_today', 'list_agenda', 'get_work_hours', 'find_free_time',
-  'create_event', 'update_event', 'delete_event', 'update_feed_event',
-  'list_tasks', 'create_task', 'update_task', 'complete_task', 'delete_task', 'close_day',
+  'create_event', 'update_event',
+  'list_tasks', 'create_task', 'update_task', 'complete_task', 'close_day',
   'list_notes', 'get_note', 'create_note', 'update_note',
-  'get_overview', 'list_expenses', 'add_expense', 'update_expense', 'get_bank_balances', 'list_bank_transactions',
-  'get_recap', 'get_study_overview', 'log_focus_session',
+  'get_overview', 'add_expense', 'get_bank_balances', 'get_recap', 'get_study_overview',
 ])
 
 // Ultracompacte tool-schema's voor Live (scheelt ~2.500 tokens op elke gespreksbeurt!)

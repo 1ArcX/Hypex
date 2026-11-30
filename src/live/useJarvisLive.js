@@ -421,6 +421,10 @@ export function useJarvisLive({ activePage } = {}) {
               },
             },
           },
+          contextWindowCompression: {
+            triggerTokens: 12000,
+            slidingWindow: { targetTokens: 5000 },
+          },
           systemInstruction: { parts: [{ text: session.systemPrompt }] },
           tools: [{ functionDeclarations: session.tools }],
           outputAudioTranscription: {},
@@ -444,22 +448,18 @@ export function useJarvisLive({ activePage } = {}) {
         return
       }
 
-      // Live kosten bijhouden (cumulatief of per beurt vanuit Gemini Live)
+      // Live kosten bijhouden: in Gemini Live wordt elke usageMetadata-beurt volledig gefactureerd
       if (msg.usageMetadata) {
-        const cur = costFromLiveUsage(msg.usageMetadata)
-        if (cur > 0) {
-          const delta = cur >= prevCostRef.current ? cur - prevCostRef.current : cur
-          prevCostRef.current = cur
-          if (delta > 0) {
-            pendingSpendRef.current += delta
-            setSessionSpend(s => Math.round((s + delta) * 1e6) / 1e6)
-            const nextMonth = addSpend(delta)
-            setMonthSpend(nextMonth)
-            if (nextMonth >= MONTHLY_CAP_USD && !capBypassedRef.current) {
-              setError(`Maandlimiet bereikt ($${nextMonth.toFixed(2)} / $${MONTHLY_CAP_USD.toFixed(2)}).`)
-              hangUp()
-              return
-            }
+        const delta = costFromLiveUsage(msg.usageMetadata)
+        if (delta > 0) {
+          pendingSpendRef.current += delta
+          setSessionSpend(s => Math.round((s + delta) * 1e6) / 1e6)
+          const nextMonth = addSpend(delta)
+          setMonthSpend(nextMonth)
+          if (nextMonth >= MONTHLY_CAP_USD && !capBypassedRef.current) {
+            setError(`Maandlimiet bereikt ($${nextMonth.toFixed(2)} / $${MONTHLY_CAP_USD.toFixed(2)}).`)
+            hangUp()
+            return
           }
         }
       }
