@@ -16,11 +16,12 @@ const IDLE_HANGUP_MS = 4 * 60 * 1000 // na 4 min zonder activiteit automatisch o
 
 const monthKey = () => SPEND_PREFIX + new Date().toISOString().slice(0, 7)
 const readSpend = () => { try { return Number(localStorage.getItem(monthKey()) || 0) || 0 } catch { return 0 } }
-const addSpend = (usd) => {
-  const next = Math.round((readSpend() + (Number(usd) || 0)) * 1e6) / 1e6
-  try { localStorage.setItem(monthKey(), String(next)) } catch {}
-  return next
+const writeSpend = (usd) => {
+  const clean = Math.round(Math.max(0, Number(usd) || 0) * 1e6) / 1e6
+  try { localStorage.setItem(monthKey(), String(clean)) } catch {}
+  return clean
 }
+const addSpend = (usd) => writeSpend(readSpend() + (Number(usd) || 0))
 
 function downsampleToInt16(float32, inputRate, targetRate = 16000) {
   if (inputRate === targetRate) {
@@ -128,7 +129,39 @@ export function useJarvisLive({ activePage } = {}) {
   const turnTextRef = useRef('')
   const turnToolsRef = useRef([])
   const prevCostRef = useRef(0)
+  const pendingSpendRef = useRef(0)
   const unmountedRef = useRef(false)
+  const remoteSpend = useLiveStore(s => s.jarvis.monthSpend)
+
+  // Live sync vanaf ander apparaat (via Supabase Realtime)
+  useEffect(() => {
+    if (typeof remoteSpend === 'number' && remoteSpend >= 0) {
+      setMonthSpend(writeSpend(remoteSpend))
+    }
+  }, [remoteSpend])
+
+  // Bij openen van de HUD het actuele centrale maandverbruik ophalen (Netlify Blobs)
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const { data } = await supabase.auth.getSession()
+        const token = data?.session?.access_token
+        if (!token) return
+        const r = await fetch('/.netlify/functions/jarvis', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+          body: JSON.stringify({ mode: 'spend' }),
+        })
+        const json = await r.json().catch(() => ({}))
+        if (alive && r.ok && typeof json.usd === 'number') {
+          setMonthSpend(writeSpend(json.usd))
+          useLiveStore.getState().setJarvis({ monthSpend: json.usd })
+        }
+      } catch {}
+    })()
+    return () => { alive = false }
+  }, [])
 
   const callBackend = async (payload) => {
     const { data } = await supabase.auth.getSession()
@@ -152,9 +185,19 @@ export function useJarvisLive({ activePage } = {}) {
     nextPlayAtRef.current = 0
   }, [])
 
+  const flushSpendSync = useCallback(() => {
+    const delta = pendingSpendRef.current
+    if (!(delta > 0)) return
+    pendingSpendRef.current = 0
+    callBackend({ mode: 'spend', addUsd: delta })
+      .then(res => { if (typeof res?.usd === 'number') setMonthSpend(writeSpend(res.usd)) })
+      .catch(() => {})
+  }, [])
+
   const hangUp = useCallback((silent = false) => {
     clearInterval(timerRef.current); timerRef.current = null
     clearTimeout(idleTimerRef.current); idleTimerRef.current = null
+    flushSpendSync()
     if (processorRef.current) {
       try { processorRef.current.disconnect() } catch {}
       processorRef.current = null
@@ -179,7 +222,7 @@ export function useJarvisLive({ activePage } = {}) {
     if (!silent) {
       callBackend({ mode: 'live_status', phase: 'idle' }).catch(() => {})
     }
-  }, [flushPlayback])
+  }, [flushPlayback, flushSpendSync])
 
   const resetIdleWatch = useCallback(() => {
     clearTimeout(idleTimerRef.current)
@@ -247,20 +290,39 @@ export function useJarvisLive({ activePage } = {}) {
     let pcmQueue = []
     let pcmSamples = 0
     const TARGET_CHUNK = 1600 // 100ms bij 16kHz
+    const PRE_ROLL_CHUNKS = 2 // 200ms ringbuffer zodat de eerste lettergreep nooit wordt afgekapt
+    const GATE_RMS = 0.013    // spraakdrempel voor de stilte-gate
+    const HANG_MS = 2400      // 2,4s naloop na spreken zodat Gemini's VAD altijd strak triggert
+    const preRoll = []
+    let activeUntil = Date.now() + 3000 // eerste 3s na verbinden direct open
+    let streamActive = true
+
+    const sendChunk = (ws, int16) => {
+      try {
+        ws.send(JSON.stringify({
+          realtimeInput: {
+            audio: { mimeType: 'audio/pcm;rate=16000', data: int16ToBase64(int16) },
+          },
+        }))
+      } catch {}
+    }
 
     processor.onaudioprocess = (ev) => {
       const ws = wsRef.current
       if (!ws || ws.readyState !== WebSocket.OPEN || micMutedRef.current) return
       const input = ev.inputBuffer.getChannelData(0)
 
+      let sum = 0
+      for (let i = 0; i < input.length; i += 4) sum += input[i] * input[i]
+      const rms = Math.sqrt(sum / (input.length / 4))
+
+      const now = Date.now()
       // RMS voor pulserende orb als Jarvis zelf niet praat
       if (activeSourcesRef.current.size === 0) {
-        let sum = 0
-        for (let i = 0; i < input.length; i += 4) sum += input[i] * input[i]
-        const rms = Math.sqrt(sum / (input.length / 4))
         setLevel(Math.min(1, rms * 6))
-        if (rms > 0.025) resetIdleWatch()
+        if (rms > 0.022) resetIdleWatch()
       }
+      if (rms > GATE_RMS) activeUntil = now + HANG_MS
 
       const down = downsampleToInt16(input, ctx.sampleRate, 16000)
       pcmQueue.push(down)
@@ -272,13 +334,24 @@ export function useJarvisLive({ activePage } = {}) {
         for (const q of pcmQueue) { merged.set(q, offset); offset += q.length }
         pcmQueue = []
         pcmSamples = 0
-        try {
-          ws.send(JSON.stringify({
-            realtimeInput: {
-              audio: { mimeType: 'audio/pcm;rate=16000', data: int16ToBase64(merged) },
-            },
-          }))
-        } catch {}
+
+        if (now <= activeUntil) {
+          if (!streamActive) {
+            // Net weer begonnen met praten: spoel 200ms pre-roll mee zodat niets wegvalt
+            for (const pre of preRoll) sendChunk(ws, pre)
+            preRoll.length = 0
+            streamActive = true
+          }
+          sendChunk(ws, merged)
+        } else {
+          // Langere stilte: bespaar 25 audio-tokens/sec door lege kamerstilte niet te sturen
+          if (streamActive) {
+            streamActive = false
+            try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })) } catch {}
+          }
+          preRoll.push(merged)
+          if (preRoll.length > PRE_ROLL_CHUNKS) preRoll.shift()
+        }
       }
     }
 
@@ -330,6 +403,7 @@ export function useJarvisLive({ activePage } = {}) {
     if (unmountedRef.current) { stream.getTracks().forEach(t => t.stop()); return }
     streamRef.current = stream
     setModelName(session.modelName || '')
+    if (typeof session.monthSpend === 'number') setMonthSpend(writeSpend(session.monthSpend))
 
     // 3. Open directe WebSocket naar Gemini Live API (met tijdelijk ephemeral token)
     const ws = new WebSocket(session.wsUrl)
@@ -377,6 +451,7 @@ export function useJarvisLive({ activePage } = {}) {
           const delta = cur >= prevCostRef.current ? cur - prevCostRef.current : cur
           prevCostRef.current = cur
           if (delta > 0) {
+            pendingSpendRef.current += delta
             setSessionSpend(s => Math.round((s + delta) * 1e6) / 1e6)
             const nextMonth = addSpend(delta)
             setMonthSpend(nextMonth)
@@ -456,6 +531,7 @@ export function useJarvisLive({ activePage } = {}) {
           useLiveStore.getState().setJarvis({ phase: 'idle', reply: finalText, tools: finalTools })
           callBackend({ mode: 'live_status', phase: 'idle', reply: finalText, tools: finalTools }).catch(() => {})
         }
+        flushSpendSync()
         turnTextRef.current = ''
         turnToolsRef.current = []
       }
@@ -473,7 +549,7 @@ export function useJarvisLive({ activePage } = {}) {
       }
       hangUp(true)
     }
-  }, [enqueuePcm24k, flushPlayback, hangUp, resetIdleWatch, startMicStream])
+  }, [enqueuePcm24k, flushPlayback, flushSpendSync, hangUp, resetIdleWatch, startMicStream])
 
   const toggleCall = useCallback(() => {
     if (connected || phase === 'connecting') hangUp()
@@ -500,7 +576,8 @@ export function useJarvisLive({ activePage } = {}) {
     setPhase('thinking')
     try {
       const res = await callBackend({ mode: 'turn', text: clean, model: 'flash', activeTab: activePageRef.current, wantTts: false })
-      if (res?.usage?.costUsd) setMonthSpend(addSpend(res.usage.costUsd))
+      if (typeof res?.monthSpend === 'number') setMonthSpend(writeSpend(res.monthSpend))
+      else if (res?.usage?.costUsd) setMonthSpend(addSpend(res.usage.costUsd))
       if (res.reply) {
         setLiveReply(res.reply)
         setLiveTools(res.toolsUsed || [])

@@ -36,9 +36,10 @@ export function useHypexLive(userId, handlers) {
         if (p.log) s.addLog(p.log)
       } else if (p.kind === 'jarvis') {
         s.setJarvis({
-          phase: p.phase || 'idle',
+          ...(p.phase !== undefined ? { phase: p.phase } : {}),
           ...(p.reply !== undefined ? { reply: p.reply } : {}),
           ...(Array.isArray(p.tools) ? { tools: p.tools } : {}),
+          ...(typeof p.monthSpend === 'number' ? { monthSpend: p.monthSpend } : {}),
         })
         if (p.reply) s.addLog(`Jarvis: ${p.reply.length > 72 ? p.reply.slice(0, 69) + '…' : p.reply}`)
       } else if (p.kind === 'show') {

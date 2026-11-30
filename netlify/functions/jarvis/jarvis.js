@@ -4,6 +4,7 @@
 // Broadcast ook de live Jarvis-status + antwoord naar alle verbonden apparaten (bv. telefoon → pc-monitor).
 
 const { createClient } = require('@supabase/supabase-js')
+const { connectLambda, getStore } = require('@netlify/blobs')
 const mcp = require('../geld-mcp/geld-mcp')._internal
 const live = require('../geld-mcp/live')
 
@@ -49,7 +50,9 @@ function shortDesc(s, max = 95) {
   return t.length > max ? t.slice(0, max - 1) + '…' : t
 }
 
-function toGeminiSchema(node, isRoot = false) {
+const OBVIOUS_PARAM = new Set(['id', 'date', 'from', 'to', 'title', 'name', 'start', 'end', 'time', 'amount', 'category', 'description', 'search', 'limit', 'done', 'clear'])
+
+function toGeminiSchema(node, isRoot = false, maxDesc = 70, stripObvious = false, propName = '') {
   if (!node || typeof node !== 'object') return { type: 'STRING' }
   let rawType = node.type
   if (Array.isArray(rawType)) {
@@ -57,12 +60,14 @@ function toGeminiSchema(node, isRoot = false) {
   }
   const type = TYPE_MAP[String(rawType || '').toLowerCase()] || (node.properties ? 'OBJECT' : node.items ? 'ARRAY' : 'STRING')
   const out = { type }
-  if (node.description && !isRoot) out.description = shortDesc(node.description, 70)
+  if (node.description && !isRoot && !(stripObvious && OBVIOUS_PARAM.has(propName))) {
+    out.description = shortDesc(node.description, maxDesc)
+  }
   if (Array.isArray(node.enum) && node.enum.length) out.enum = node.enum.map(String)
-  if (type === 'ARRAY') out.items = toGeminiSchema(node.items || { type: 'string' })
+  if (type === 'ARRAY') out.items = toGeminiSchema(node.items || { type: 'string' }, false, maxDesc, stripObvious)
   if (type === 'OBJECT' && node.properties && typeof node.properties === 'object') {
     const props = {}
-    for (const [k, v] of Object.entries(node.properties)) props[k] = toGeminiSchema(v)
+    for (const [k, v] of Object.entries(node.properties)) props[k] = toGeminiSchema(v, false, maxDesc, stripObvious, k)
     if (Object.keys(props).length) {
       out.properties = props
       if (Array.isArray(node.required)) {
@@ -390,23 +395,74 @@ async function handleTurn(uid, body) {
 
 const LIVE_TOOL_NAMES = new Set([
   'hypex_show', 'hypex_topic',
-  'get_today', 'list_agenda', 'create_event', 'update_event', 'delete_event', 'update_feed_event',
+  'get_today', 'list_agenda', 'get_work_hours', 'find_free_time',
+  'create_event', 'update_event', 'delete_event', 'update_feed_event',
   'list_tasks', 'create_task', 'update_task', 'complete_task', 'delete_task', 'close_day',
   'list_notes', 'get_note', 'create_note', 'update_note',
   'get_overview', 'list_expenses', 'add_expense', 'update_expense', 'get_bank_balances', 'list_bank_transactions',
   'get_recap', 'get_study_overview', 'log_focus_session',
 ])
 
+// Ultracompacte tool-schema's voor Live (scheelt ~2.500 tokens op elke gespreksbeurt!)
 const LIVE_FUNCTION_DECLARATIONS = mcp.TOOLS
   .filter(t => LIVE_TOOL_NAMES.has(t.name))
   .map(t => {
-    const decl = { name: t.name, description: shortDesc(t.description || t.name, t.name === 'hypex_show' ? 240 : 100) }
-    const params = t.inputSchema ? toGeminiSchema(t.inputSchema, true) : null
+    const desc = t.name === 'hypex_show'
+      ? 'Toon op het scherm (springt ook mee op pc). Geef bij agenda altijd date (YYYY-MM-DD, bv. maandag van de gevraagde week) + optioneel type ("Werk","School","Sport"), ids, slot/proposal, section, tab, folder, title, points.'
+      : shortDesc(t.description || t.name, 64)
+    const decl = { name: t.name, description: desc }
+    const params = t.inputSchema ? toGeminiSchema(t.inputSchema, true, t.name === 'hypex_show' ? 50 : 28, t.name !== 'hypex_show') : null
     if (params && params.properties && Object.keys(params.properties).length) decl.parameters = params
     return decl
   })
 
-// ── Live API: model auto-detectie + ephemeral token + Hypex snapshot ────────
+// ── Cross-device maandverbruik in Netlify Blobs (nul SQL-migraties nodig) ──
+const SPEND_STORE = 'jarvis-spend'
+const currentMonthKey = () => nowNL().date.slice(0, 7)
+
+function spendKey(uid, month = currentMonthKey()) { return `${uid}:${month}` }
+
+async function getSyncedSpend(uid) {
+  const month = currentMonthKey()
+  try {
+    const store = getStore(SPEND_STORE)
+    const val = await store.get(spendKey(uid, month), { type: 'json' })
+    return { month, usd: Math.round((Number(val?.usd) || 0) * 1e6) / 1e6 }
+  } catch {
+    return { month, usd: 0 }
+  }
+}
+
+async function addSyncedSpend(uid, deltaUsd) {
+  const delta = Math.max(0, Number(deltaUsd) || 0)
+  const cur = await getSyncedSpend(uid)
+  if (!delta) return cur
+  const next = Math.round((cur.usd + delta) * 1e6) / 1e6
+  try {
+    const store = getStore(SPEND_STORE)
+    await store.setJSON(spendKey(uid, cur.month), { usd: next, updatedAt: Date.now() })
+  } catch {}
+  live.broadcast(uid, { kind: 'jarvis', monthSpend: next }).catch(() => {})
+  return { month: cur.month, usd: next }
+}
+
+// ── Datum-ankers voor deze week & volgende week (zodat "volgende week" altijd klopt) ──
+function shiftDate(iso, days) {
+  const d = new Date(iso + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+function weekAnchors(todayIso) {
+  const d = new Date(todayIso + 'T12:00:00Z')
+  const dow = (d.getUTCDay() + 6) % 7 // ma=0 .. zo=6
+  const thisMon = shiftDate(todayIso, -dow)
+  const thisSun = shiftDate(thisMon, 6)
+  const nextMon = shiftDate(thisMon, 7)
+  const nextSun = shiftDate(thisMon, 13)
+  return { today: todayIso, tomorrow: shiftDate(todayIso, 1), thisMon, thisSun, nextMon, nextSun }
+}
+
+// ── Live API: model auto-detectie + ephemeral token + compacte Hypex snapshot ──
 let cachedLiveModel = null
 let cachedLiveModelAt = 0
 
@@ -470,43 +526,79 @@ async function createEphemeralToken() {
   throw lastErr || new Error('Kon geen Live sessietoken aanmaken')
 }
 
-async function fetchLiveSnapshot() {
-  const { date } = nowNL()
-  const end = new Date(date + 'T12:00:00Z')
-  end.setUTCDate(end.getUTCDate() + 6)
-  const to = end.toISOString().slice(0, 10)
-  const [today, week, money] = await Promise.all([
-    mcp.callTool('get_today', {}).then(r => mcp.compactOut(r, 'get_today')).catch(() => null),
-    mcp.callTool('list_agenda', { from: date, to }).then(r => mcp.compactOut(r, 'list_agenda')).catch(() => null),
-    mcp.callTool('get_overview', {}).then(r => mcp.compactOut(r, 'get_overview')).catch(() => null),
+// Compacte Nederlandse samenvatting (~350 tokens i.p.v. ~3.000 tokens ruwe JSON!)
+async function fetchLiveSnapshotText(anchors) {
+  const [today, week, workNext, money] = await Promise.all([
+    mcp.callTool('get_today', {}).catch(() => null),
+    mcp.callTool('list_agenda', { from: anchors.today, to: anchors.thisSun }).catch(() => null),
+    mcp.callTool('get_work_hours', { period: 'week', date: anchors.nextMon }).catch(() => null),
+    mcp.callTool('get_overview', {}).catch(() => null),
   ])
-  return { today, week, money }
+
+  const lines = []
+  if (today) {
+    const openN = (today.tasks?.open?.length || 0) + (today.tasks?.urgent?.length || 0)
+    const lateN = today.tasks?.overdue?.length || 0
+    const nextIt = today.next ? `${today.next.title || today.next.name || ''} (${today.next.start || ''})` : 'geen'
+    lines.push(`Vandaag: ${openN} open taken, ${lateN} te laat, volgende: ${nextIt}.`)
+  }
+  const agendaItems = Array.isArray(week?.items) ? week.items : (Array.isArray(week) ? week : [])
+  if (agendaItems.length) {
+    const byDay = {}
+    for (const it of agendaItems) {
+      const d = it.date || (typeof it.start === 'string' ? it.start.slice(0, 10) : '')
+      if (!d) continue
+      const t = typeof it.start === 'string' && it.start.length >= 16 ? it.start.slice(11, 16) : (it.time || '')
+      ;(byDay[d] ||= []).push(`${t ? t + ' ' : ''}${shortDesc(it.title || it.name, 28)}`)
+    }
+    const dayLines = Object.entries(byDay).sort().slice(0, 7).map(([d, arr]) => `${d}: ${arr.slice(0, 5).join(', ')}`)
+    if (dayLines.length) lines.push(`Agenda deze week:\n${dayLines.join('\n')}`)
+  }
+  if (workNext) {
+    const prevH = workNext.previous?.total_hours ?? 0
+    const nextDays = Array.isArray(workNext.days)
+      ? workNext.days.map(d => `${d.date} (${(d.shifts || []).map(s => `${s.start}-${s.end}`).join(', ') || d.hours + 'u'})`).join('; ')
+      : ''
+    lines.push(`Werkuren: deze week ${prevH}u; volgende week (${anchors.nextMon}..${anchors.nextSun}) ${workNext.total || workNext.total_hours + 'u'} (${workNext.shifts || 0} diensten${nextDays ? ': ' + nextDays : ''}).`)
+  }
+  if (money) {
+    const rem = money.remaining ?? money.left ?? money.budget_remaining
+    const spent = money.spent ?? money.total_spent
+    const bud = money.effective_budget ?? money.monthly_budget
+    const parts = []
+    if (rem !== undefined) parts.push(`nog over €${rem}`)
+    if (spent !== undefined && bud !== undefined) parts.push(`uitgegeven €${spent}/€${bud}`)
+    if (parts.length) lines.push(`Geld deze maand: ${parts.join(', ')}.`)
+  }
+  return lines.join('\n').slice(0, 2200)
 }
 
 async function handleLiveSession(uid, body) {
-  const [model, auth, snapshot] = await Promise.all([
+  const { date, weekday, time } = nowNL()
+  const anchors = weekAnchors(date)
+  const [model, auth, snapText, spend] = await Promise.all([
     resolveLiveModel(),
     createEphemeralToken(),
-    fetchLiveSnapshot(),
+    fetchLiveSnapshotText(anchors),
+    getSyncedSpend(uid),
   ])
-  const { date, weekday, time } = nowNL()
-  const tabLine = body.activeTab ? `Huidig open scherm in Hypex: ${body.activeTab}.` : ''
-  const snapJson = JSON.stringify(snapshot).slice(0, 12000)
+  const tabLine = body.activeTab ? `Open scherm: ${body.activeTab}.` : ''
 
   const systemPrompt = [
-    `Je bent Jarvis, de persoonlijke realtime spraakassistent van Fachri in zijn app Hypex.`,
-    `Het is nu ${weekday} (${date}), ${time} (Europe/Amsterdam). ${tabLine}`,
-    `Spreek altijd natuurlijk, kort, scherp en vlot Nederlands (1 tot 2 zinnen per antwoord, geen opsommingen, kalme zelfverzekerde toon).`,
-    `Je hebt hieronder al een actuele LIVE SNAPSHOT van vandaag, de komende 7 dagen agenda en het maandbudget.`,
-    `- Gebruik die snapshot DIRECT bij vragen over vandaag, deze week, open taken of geld — je hoeft daar dus NIET eerst data-tools voor aan te roepen!`,
-    `- Roep wél actief hypex_show aan zodat het scherm van Fachri (ook zijn pc-monitor!) direct meespringt naar de juiste dag/week, taak, kaart of een voorstel-tijdvak (en vul title/points voor het Live-paneel).`,
-    `- Voor aanpassingen (taak/afspraak/uitgave/notitie) of extra data (notities, banktransacties, studie, recap) roep je direct de juiste tool aan. Vraag bij verwijderen of budgetwijzigingen kort bevestiging.`,
+    `Je bent Jarvis, Fachri's snelle spraakassistent in Hypex. Spreek kort, natuurlijk en scherp Nederlands (1-2 zinnen, geen opsommingen).`,
+    `Nu: ${weekday} (${date}), ${time}. ${tabLine}`,
+    `Kalender-ankers: vandaag=${anchors.today}, morgen=${anchors.tomorrow}, deze week=${anchors.thisMon} t/m ${anchors.thisSun}, volgende week=${anchors.nextMon} t/m ${anchors.nextSun}.`,
+    `Regels:`,
+    `- Beantwoord vragen over vandaag, deze week, werkuren of maandbudget direct uit de snapshot hieronder (zonder onnodige data-tools).`,
+    `- Roep altijd hypex_show aan zodat het scherm (ook de pc-monitor) live meespringt!`,
+    `- BELANGRIJK bij agenda/volgende week: geef ALTIJD date mee in hypex_show (bv. voor volgende week date="${anchors.nextMon}") zodat de agenda echt naar die week springt! Voor werkdagen/werkuren geef je ook type="Werk" mee.`,
+    `- Vraag bij verwijderen of budgetwijzigingen eerst kort bevestiging.`,
     ``,
-    `LIVE SNAPSHOT (${date}):`,
-    snapJson,
+    `SNAPSHOT:`,
+    snapText,
   ].join('\n')
 
-  live.broadcast(uid, { kind: 'jarvis', phase: 'listening' }).catch(() => {})
+  live.broadcast(uid, { kind: 'jarvis', phase: 'listening', monthSpend: spend.usd }).catch(() => {})
 
   return {
     token: auth.token,
@@ -514,6 +606,7 @@ async function handleLiveSession(uid, body) {
     model: `models/${model}`,
     modelName: model,
     voice: 'Charon',
+    monthSpend: spend.usd,
     systemPrompt,
     tools: LIVE_FUNCTION_DECLARATIONS,
   }
@@ -555,10 +648,16 @@ exports.handler = async (event) => {
     return resp(401, { error: 'unauthorized' })
   }
 
+  try { connectLambda(event) } catch {}
+
   let body
   try { body = JSON.parse(event.body || '{}') } catch { return resp(400, { error: 'ongeldige json' }) }
 
   try {
+    if (body.mode === 'spend') {
+      const res = body.addUsd > 0 ? await addSyncedSpend(uid, body.addUsd) : await getSyncedSpend(uid)
+      return resp(200, res)
+    }
     if (body.mode === 'live_session') return resp(200, await handleLiveSession(uid, body))
     if (body.mode === 'tool') return resp(200, await handleToolCalls(uid, body))
     if (body.mode === 'live_status') {
@@ -571,11 +670,16 @@ exports.handler = async (event) => {
       return resp(200, { ok: true })
     }
     if (body.mode === 'tts') return resp(200, await synthesizeTts(body.text, body.voice))
-    return resp(200, await handleTurn(uid, body))
+    const out = await handleTurn(uid, body)
+    if (out?.usage?.costUsd > 0) {
+      const s = await addSyncedSpend(uid, out.usage.costUsd)
+      out.monthSpend = s.usd
+    }
+    return resp(200, out)
   } catch (e) {
     console.error('[jarvis]', e.status || 500, e.message)
     return resp(e.status && e.status >= 400 && e.status < 600 ? e.status : 500, { error: e.message || 'Jarvis-fout' })
   }
 }
 
-exports._internal = { toGeminiSchema, FUNCTION_DECLARATIONS, LIVE_FUNCTION_DECLARATIONS, pcmToWav, cleanSpeechText }
+exports._internal = { toGeminiSchema, FUNCTION_DECLARATIONS, LIVE_FUNCTION_DECLARATIONS, pcmToWav, cleanSpeechText, weekAnchors }
