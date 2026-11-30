@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { X, Palette, RotateCcw, LogOut, Bell, BellOff, Home, Calendar, CheckSquare, Play, CalendarPlus, Download, Sparkles } from 'lucide-react'
 import { IconButton, ProgressBar, Pill, FilterTabs } from './ui'
 import { useNavLayout } from '../hooks/useNavLayout'
+import { UI_SCALES, canNativeZoom, getUiScale, setUiScale } from '../utils/uiScale'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import { pushSupported, requestAndSubscribe } from '../utils/push'
 import CalendarConnections from './CalendarConnections'
@@ -35,6 +36,7 @@ export default function ThemeSettings({ onClose, theme, setTheme, onLogout, user
   const [showCalendarConnections, setShowCalendarConnections] = useState(false)
   const [navLayout, setNavLayout] = useNavLayout()
   const isDesktop = useIsDesktop()
+  const [uiScale, setUiScaleState] = useState(getUiScale)
 
   const applySomtodayColor = (color) => {
     setSomtodayColorState(color)
@@ -190,6 +192,23 @@ export default function ThemeSettings({ onClose, theme, setTheme, onLogout, user
             {navLayout.autoHide && <div style={{ fontSize: 11, color: 'var(--c-text-3)', marginTop: 4, lineHeight: 1.5 }}>
               Beweeg je muis naar de {navLayout.position === 'top' ? 'bovenrand' : 'linkerrand'} om de navigatie te tonen.
             </div>}
+            <p style={{ ...label, marginTop: 14 }}>Schaal <span style={{ fontWeight: 500, color: 'var(--c-text-3)' }}>· dit apparaat</span></p>
+            {canNativeZoom() ? (
+              <>
+                <FilterTabs variant="segmented" label="Schaal van de interface" value={String(uiScale)}
+                  onChange={v => { const n = Number(v); setUiScaleState(n); setUiScale(n) }}
+                  items={UI_SCALES.map(s => ({ value: String(s), label: `${Math.round(s * 100)}%` }))} />
+                <div style={{ fontSize: 11, color: 'var(--c-text-3)', marginTop: 4, lineHeight: 1.5 }}>
+                  Kleiner = meer op je scherm. 75% op een 1080p-scherm ziet eruit als 100% op 1440p.
+                </div>
+              </>
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--c-text-3)', lineHeight: 1.5 }}>
+                {window.__HYPEX_DESKTOP__
+                  ? 'Installeer de nieuwste desktop-app (download via Instellingen in de browser) om de schaal in te stellen.'
+                  : <>Zoom met <b>Ctrl + −</b> en terug met <b>Ctrl + 0</b>. Je browser onthoudt het voor deze site. 75% op een 1080p-scherm ziet eruit als 100% op 1440p.</>}
+              </div>
+            )}
           </div>
         )}
 

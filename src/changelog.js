@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 56,
+    date: '2026-11-30',
+    title: 'Schaal per scherm',
+    items: [
+      { area: 'app', text: "In de desktop-app kun je bij Instellingen → Navigatie de schaal kiezen: 100%, 90%, 80% of 75%. Dat geldt alleen voor dat apparaat. 75% op een 1080p-scherm ziet eruit als 100% op 1440p. Installeer eerst de nieuwe desktop-app via Instellingen in de browser. In een browser zoom je met Ctrl + − (en Ctrl + 0 om terug te gaan)." },
+    ],
+  },
+  {
     id: 55,
     date: '2026-11-29',
     title: 'Zuiniger met data',

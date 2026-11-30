@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-zoom",
+  "description": "De live site mag de schaal (zoom) van het hoofdvenster instellen (Instellingen → Schaal).",
+  "windows": ["main"],
+  "remote": { "urls": ["https://hypexdash.netlify.app/*"] },
+  "permissions": ["core:webview:allow-set-webview-zoom"]
+}
