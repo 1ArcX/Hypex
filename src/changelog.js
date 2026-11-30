@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 69,
+    date: '2026-12-01',
+    title: 'Claude-spraak laat het zien op je scherm',
+    items: [
+      { area: 'app', text: "Praat je met Claude via de spraakversie van de connector, dan laat hij nu bij elke vraag over je agenda, taken, notities of geld meteen het juiste scherm zien in Hypex Live. Hij praat ook altijd Nederlands." },
+    ],
+  },
+  {
     id: 68,
     date: '2026-11-30',
     title: 'Claude-spraak veel zuiniger',
