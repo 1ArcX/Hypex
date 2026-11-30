@@ -296,6 +296,7 @@ export function useJarvisLive({ activePage } = {}) {
     const preRoll = []
     let activeUntil = Date.now() + 3000 // eerste 3s na verbinden direct open
     let streamActive = true
+    let echoBlockUntil = 0
 
     const sendChunk = (ws, int16) => {
       try {
@@ -310,18 +311,34 @@ export function useJarvisLive({ activePage } = {}) {
     processor.onaudioprocess = (ev) => {
       const ws = wsRef.current
       if (!ws || ws.readyState !== WebSocket.OPEN || micMutedRef.current) return
+
+      const now = Date.now()
+      // Blokkeer microfoon-upload zolang Jarvis zelf praat (+ 400ms echo-uitloop) zodat hij op iPad/telefoon nooit zichzelf hoort!
+      if (activeSourcesRef.current.size > 0) {
+        echoBlockUntil = now + 400
+        pcmQueue = []
+        pcmSamples = 0
+        preRoll.length = 0
+        if (streamActive) {
+          streamActive = false
+          try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })) } catch {}
+        }
+        return
+      }
+      if (now < echoBlockUntil) {
+        pcmQueue = []
+        pcmSamples = 0
+        return
+      }
+
       const input = ev.inputBuffer.getChannelData(0)
 
       let sum = 0
       for (let i = 0; i < input.length; i += 4) sum += input[i] * input[i]
       const rms = Math.sqrt(sum / (input.length / 4))
 
-      const now = Date.now()
-      // RMS voor pulserende orb als Jarvis zelf niet praat
-      if (activeSourcesRef.current.size === 0) {
-        setLevel(Math.min(1, rms * 6))
-        if (rms > 0.022) resetIdleWatch()
-      }
+      setLevel(Math.min(1, rms * 6))
+      if (rms > 0.022) resetIdleWatch()
       if (rms > GATE_RMS) activeUntil = now + HANG_MS
 
       const down = downsampleToInt16(input, ctx.sampleRate, 16000)
