@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 61,
+    date: '2026-11-30',
+    title: 'Jarvis spraak direct in Hypex Live',
+    items: [
+      { area: 'app', text: "In Hypex Live (Ctrl + J) kun je nu rechtstreeks met Jarvis praten en terug horen spreken, zonder een losse app ernaast. Gebruik de knop Praat met Jarvis of Alt + J." },
+      { area: 'app', text: "Handsfree-modus luistert na elk antwoord automatisch weer mee (met stiltedetectie), en je kunt Jarvis midden in een zin onderbreken. Er is ook een snelle schakelaar tussen Flash (snel & zuinig) en Pro (slimst)." },
+      { area: 'app', text: "Jarvis gebruikt dezelfde echte Hypex-tools als de connector (agenda, taken, notities, geld, studie, recap) en laat het scherm live meespringen. Het geschatte maandverbruik staat in het paneel met een veilige stop bij $8,50." },
+    ],
+  },
+  {
     id: 60,
     date: '2026-11-30',
     title: 'Claude bewerkt notities zuiniger',

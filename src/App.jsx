@@ -1289,7 +1289,7 @@ export default function App() {
           onDone={() => setXpToast(null)}
         />
       )}
-      {session && liveOn && <LiveHud isMobile={!isDesktopApp} onClose={() => useLiveStore.getState().setOn(false)} />}
+      {session && liveOn && <LiveHud isMobile={!isDesktopApp} activePage={activePage} onClose={() => useLiveStore.getState().setOn(false)} />}
       {tvPair && (
         <TvPairModal code={tvPair} callbackResult={tvPairResult} onClose={() => { clearTvPair(); setTvPair(null); setTvPairResult(null) }} />
       )}

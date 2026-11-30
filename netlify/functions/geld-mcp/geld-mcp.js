@@ -721,5 +721,5 @@ exports.handler = async (event) => {
   return res ? { statusCode: 200, headers: HEADERS, body: JSON.stringify(res) } : { statusCode: 202, headers: HEADERS, body: '' }
 }
 
-// Voor tests
-exports._internal = { overview, callTool, handleMessage, TOOLS: ALL_TOOLS }
+// Voor tests + Hypex Jarvis (hergebruik van alle tools, instructies en compacte output)
+exports._internal = { overview, callTool, handleMessage, TOOLS: ALL_TOOLS, INSTRUCTIONS, compactOut }

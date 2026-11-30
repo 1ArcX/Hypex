@@ -22,6 +22,10 @@
 [functions."bank"]
   timeout = 26
 
+# Hypex Jarvis: spraak-assistent (Gemini tool-loop + TTS) kan meerdere tool-rondes draaien
+[functions."jarvis"]
+  timeout = 26
+
 [[headers]]
   for = "/simacan-arrival.html"
   [headers.values]
