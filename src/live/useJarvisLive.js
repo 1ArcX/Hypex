@@ -13,6 +13,10 @@ import { useLiveStore } from './liveStore'
 const SPEND_PREFIX = 'hypex_jarvis_spend_'
 const MONTHLY_CAP_USD = 8.50
 const IDLE_HANGUP_MS = 4 * 60 * 1000 // na 4 min zonder activiteit automatisch ophangen
+// Taalhint voor de transcriptie (anders gokt Gemini de taal: "ga is naar taken" → "krasnotur'insk").
+// Kent het model het veld niet, dan faalt de setup: dan één keer opnieuw zonder en dat onthouden.
+const LANG_HINT_KEY = 'jarvis_lang_hints_off'
+const langHintsOn = () => { try { return localStorage.getItem(LANG_HINT_KEY) !== '1' } catch { return true } }
 
 const monthKey = () => SPEND_PREFIX + new Date().toISOString().slice(0, 7)
 const readSpend = () => { try { return Number(localStorage.getItem(monthKey()) || 0) || 0 } catch { return 0 } }
@@ -412,6 +416,7 @@ export function useJarvisLive({ activePage } = {}) {
     zeroGain.connect(ctx.destination)
   }, [resetIdleWatch])
 
+  const startCallRef = useRef(null)
   const startCall = useCallback(async () => {
     setError('')
     const spent = readSpend()
@@ -461,6 +466,8 @@ export function useJarvisLive({ activePage } = {}) {
     const ws = new WebSocket(session.wsUrl)
     wsRef.current = ws
 
+    const useHints = langHintsOn()
+    let setupDone = false
     ws.onopen = () => {
       ws.send(JSON.stringify({
         setup: {
@@ -479,8 +486,8 @@ export function useJarvisLive({ activePage } = {}) {
           },
           systemInstruction: { parts: [{ text: session.systemPrompt }] },
           tools: [{ functionDeclarations: session.tools }],
-          outputAudioTranscription: {},
-          inputAudioTranscription: {},
+          outputAudioTranscription: useHints ? { languageCodes: ['nl-NL'] } : {},
+          inputAudioTranscription: useHints ? { languageCodes: ['nl-NL'] } : {},
         },
       }))
     }
@@ -492,6 +499,7 @@ export function useJarvisLive({ activePage } = {}) {
       try { msg = JSON.parse(raw) } catch { return }
 
       if (msg.setupComplete) {
+        setupDone = true
         setConnected(true)
         setPhase('listening')
         startMicStream(stream)
@@ -605,18 +613,28 @@ export function useJarvisLive({ activePage } = {}) {
     }
 
     ws.onerror = () => {
+      if (!setupDone) return // onclose volgt en beslist (evt. opnieuw zonder taalhint)
       setError('WebSocket-verbinding met Gemini Live mislukt.')
       hangUp()
     }
 
     ws.onclose = (ev) => {
       if (wsRef.current !== ws) return
+      // Setup geweigerd terwijl we de taalhint meestuurden → zonder hint opnieuw verbinden (eenmalig)
+      if (!setupDone && useHints && (ev.code === 1007 || /language|unknown name|invalid/i.test(ev.reason || ''))) {
+        try { localStorage.setItem(LANG_HINT_KEY, '1') } catch {}
+        console.warn('[jarvis] setup zonder languageCodes opnieuw:', ev.code, ev.reason)
+        hangUp(true)
+        setTimeout(() => startCallRef.current?.(), 50)
+        return
+      }
       if (ev.code && ev.code !== 1000 && ev.code !== 1005) {
         setError(`Live-gesprek verbroken (${ev.code}${ev.reason ? `: ${ev.reason}` : ''})`)
       }
       hangUp(true)
     }
   }, [enqueuePcm24k, flushPlayback, flushSpendSync, hangUp, resetIdleWatch, startMicStream])
+  startCallRef.current = startCall
 
   const toggleCall = useCallback(() => {
     if (connected || phase === 'connecting') hangUp()
