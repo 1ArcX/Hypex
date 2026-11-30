@@ -7,8 +7,6 @@ import Clock from '../components/Clock'
 import WeatherWidget from '../components/WeatherWidget'
 import SpotifyWidget from '../components/SpotifyWidget'
 import GeldMiniWidget from '../components/dashboard/GeldMiniWidget'
-import PomodoroMiniWidget from '../components/dashboard/PomodoroMiniWidget'
-import { usePomodoroState } from '../components/dashboard/PomodoroBanner'
 import TodayFocusCard from '../components/dashboard/TodayFocusCard'
 import WorkHoursCard, { useWorkHours } from '../components/dashboard/WorkHoursCard'
 import { useTodayItems, useNextEvent, useCurrentItem, useMinuteTick } from '../components/dashboard/useToday'
@@ -59,8 +57,6 @@ export default function DashboardPage({
   const todayItems = useTodayItems(tasks, magisterLessons, calendarEvents)
   const work = useWorkHours(userId)
   const current = useCurrentItem(todayItems)
-  const pomo = usePomodoroState()
-  const pomoActive = pomo.running || pomo.paused
 
   const today = todayDateStr()
   const subjectName = id => subjects?.find(s => s.id === id)?.name
@@ -108,8 +104,8 @@ export default function DashboardPage({
   }, [tall, tasks, calendarEvents, magisterLessons])
 
   const showRain = homeRain && !rainHidden && Math.max(...homeRain.map(d => d.precip)) > 0.1
-  const widgetCount = (pomoActive ? 0 : 1) + (isAdmin ? 1 : 0) // Spotify staat los (desktop: groot rechts, mobiel: onderaan)
-  // Desktop liggend: Werkuren in de kolom links naast Spotify (vult de ruimte onder Pomodoro + Geld)
+  const widgetCount = isAdmin ? 1 : 0 // Spotify staat los (desktop: groot rechts, mobiel: onderaan)
+  // Desktop liggend: Werkuren in de kolom links naast Spotify (vult de ruimte onder Geld)
   const workInStack = isDesktop && !vp.portrait && work.visible
   const stackCount = widgetCount + (workInStack ? 1 : 0)
 
@@ -173,13 +169,12 @@ export default function DashboardPage({
         />
 
         {/* ── Widgets ── */}
-        {/* Desktop: links een kolom met compacte kaarten (Pomodoro, Geld, Werkuren), Spotify ("mini Spotify"
+        {/* Desktop: links een kolom met compacte kaarten (Geld, Werkuren), Spotify ("mini Spotify"
             met songtekst) groot rechts. Verticaal scherm: de kaarten naast elkaar, Spotify over de volle breedte eronder. */}
         {isDesktop ? (
           <section className={`dash-media${stackCount ? '' : ' is-solo'}${vp.portrait ? ' is-column' : ''}`} aria-label="Widgets">
             {stackCount > 0 && (
               <div className="dash-media__stack">
-                {!pomoActive && <PomodoroMiniWidget st={pomo} userId={userId} onOpen={() => onNavigate('focus')} />}
                 {isAdmin && <GeldMiniWidget userId={userId} onOpen={() => onNavigate('geld')} />}
                 {workInStack && <WorkHoursCard work={work} onOpenAgenda={d => onNavigateToAgenda?.(d)} />}
               </div>
@@ -188,7 +183,6 @@ export default function DashboardPage({
           </section>
         ) : widgetCount > 0 && (
           <section className="dash-widgets" style={{ '--cols': widgetCount, '--cols-md': Math.min(widgetCount, 3) }} aria-label="Widgets">
-            {!pomoActive && <PomodoroMiniWidget st={pomo} userId={userId} onOpen={() => onNavigate('focus')} />}
             {isAdmin && <GeldMiniWidget userId={userId} onOpen={() => onNavigate('geld')} />}
           </section>
         )}

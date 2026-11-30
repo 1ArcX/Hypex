@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 57,
+    date: '2026-11-30',
+    title: 'Geld verbergen, Pomodoro-kaart weg',
+    items: [
+      { area: 'dashboard', text: "Op de Geld-kaart staat een oogje. Daarmee verberg je alle bedragen, handig voor screenshots of foto's. Tik nog een keer om ze weer te tonen. Elk apparaat onthoudt dit apart." },
+      { area: 'dashboard', text: "De Pomodoro-kaart staat niet meer op het dashboard. Loopt er een timer uit Focus, dan zie je die nog steeds in de balk bovenaan." },
+    ],
+  },
+  {
     id: 56,
     date: '2026-11-30',
     title: 'Schaal per scherm',
