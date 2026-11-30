@@ -59,7 +59,7 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
   const jarvis = useJarvisVoice({ activePage })
   const [draft, setDraft] = useState('')
   const [collapsed, setCollapsed] = useState(() => {
-    try { const v = localStorage.getItem(COLLAPSE_KEY); return v == null ? !!isMobile : v === '1' } catch { return !!isMobile }
+    try { const v = localStorage.getItem(COLLAPSE_KEY); return v === '1' } catch { return false }
   })
   const setCol = (v) => { setCollapsed(v); try { localStorage.setItem(COLLAPSE_KEY, v ? '1' : '0') } catch {} }
   const [flash, setFlash] = useState(false)

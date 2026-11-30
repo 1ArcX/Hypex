@@ -44,7 +44,7 @@ import PomodoroBanner, { usePomodoroState } from './components/dashboard/Pomodor
 import { useRecapDue } from './recap/useRecapDue'
 import { useHypexLive } from './live/useHypexLive'
 import { useLiveStore } from './live/liveStore'
-import LiveHud from './live/LiveHud'
+import LiveHud, { LiveOrb } from './live/LiveHud'
 import { spotlight, clickTab, clearSpotlight } from './live/spotlight'
 import { useIsDesktop } from './hooks/useIsDesktop'
 
@@ -954,7 +954,21 @@ export default function App() {
             }}>
               {PAGE_NAMES[activePage] || 'Hypex'}
             </span>
-            <span />
+            <button
+              type="button"
+              onClick={() => useLiveStore.getState().toggle()}
+              aria-label={liveOn ? 'Jarvis Live uit' : 'Jarvis Live aan'}
+              aria-pressed={liveOn}
+              style={{
+                background: liveOn ? 'rgba(63,208,255,0.14)' : 'none',
+                border: liveOn ? '1px solid rgba(63,208,255,0.4)' : '1px solid transparent',
+                cursor: 'pointer', padding: '5px 8px', display: 'flex', alignItems: 'center', gap: 5,
+                borderRadius: 999, color: liveOn ? '#3fd0ff' : 'var(--text-3)', fontSize: 12, fontWeight: 600,
+              }}
+            >
+              <LiveOrb size={18} status={liveOn ? 'connected' : 'off'} />
+              <span>Jarvis</span>
+            </button>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {/* Sync dot — tap to sync manually */}
               <button
