@@ -75,7 +75,13 @@ function toGeminiSchema(node, isRoot = false) {
 const FUNCTION_DECLARATIONS = mcp.TOOLS.map(t => {
   const decl = { name: t.name, description: shortDesc(t.description || t.name, t.name === 'hypex_show' ? 220 : 105) }
   const params = t.inputSchema ? toGeminiSchema(t.inputSchema, true) : null
-  if (params && params.properties && Object.keys(params.properties).length) decl.parameters = params
+  if (params && params.properties && Object.keys(params.properties).length) {
+    // Snelheidstruc voor Jarvis: geef het gesproken antwoord direct mee in hypex_show.say (bespaart een hele extra Gemini-ronde!)
+    if (t.name === 'hypex_show') {
+      params.properties.say = { type: 'STRING', description: 'Kort Nederlands gesproken antwoord aan Fachri (1-2 zinnen, geen markdown). Vul in als je klaar bent!' }
+    }
+    decl.parameters = params
+  }
   return decl
 })
 
@@ -97,7 +103,7 @@ function buildSystemPrompt(activeTab) {
     `Spraakregels:`,
     `- Antwoord altijd in natuurlijk, kort, scherp Nederlands — alsof je het hardop uitspreekt (liefst 1 tot 2 vlotte zinnen).`,
     `- Gebruik GEEN markdown (geen sterretjes, hashtags, opsommingstekens, backticks of emoji's): je tekst wordt direct voorgelezen.`,
-    `- Snelheid is belangrijk: roep tools zo veel mogelijk parallel aan in één ronde (bv. data ophalen + hypex_show tegelijk als je de view al weet).`,
+    `- Snelheid is cruciaal: roep data-tools parallel aan, en zodra je de info hebt roep je hypex_show aan MET het veld "say" (jouw korte gesproken antwoord van 1-2 zinnen) zodat je in één keer klaar bent zonder extra ronde.`,
     `- Gebruik hypex_show actief om de juiste dag/week, taak, notitie, kaart, tab of een voorstel-tijdvak op het scherm te laten oplichten, en zet kernpunten in points zodat je gesproken antwoord lekker kort blijft.`,
     `- Bevestig snelle aanpassingen kort en zelfverzekerd. Vraag voor destructieve acties (verwijderen, budgetten wijzigen, banktransacties verwerken) eerst kort bevestiging.`,
     `- Als een spraakopname alleen stilte, ruis of een los klikje bevat zonder verstaanbare vraag of opdracht, roep dan geen tools aan en antwoord exact met [STILTE].`,
@@ -166,14 +172,53 @@ function pcmToWav(pcmBuf, sampleRate = 24000, channels = 1, bitsPerSample = 16) 
   return Buffer.concat([header, pcmBuf])
 }
 
-// ── Tekst → Jarvis-stem (Gemini Native TTS) ─────────────────────────────────
+// ── Tekst → Jarvis-stem: eerst snelle Cloud Chirp 3 HD (~0,4s, MP3, 1M/mnd gratis), fallback Gemini TTS ──
 let cachedTtsModel = null
+let cloudTtsRetryAt = 0
+
+async function synthesizeCloudTts(clean, voice = 'Charon') {
+  const voiceName = /^nl-NL-/i.test(voice) ? voice : `nl-NL-Chirp3-HD-${voice || 'Charon'}`
+  const url = `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(KEY)}`
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      input: { text: clean },
+      voice: { languageCode: 'nl-NL', name: voiceName },
+      audioConfig: { audioEncoding: 'MP3', speakingRate: 1.05 },
+    }),
+    signal: AbortSignal.timeout(8000),
+  })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) {
+    const err = new Error(data?.error?.message || `Cloud TTS fout (${r.status})`)
+    err.status = r.status
+    throw err
+  }
+  if (!data.audioContent) throw new Error('Geen audio van Cloud TTS')
+  return {
+    audioBase64: data.audioContent,
+    mimeType: 'audio/mpeg',
+    model: voiceName,
+    usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 }, // 1M tekens/mnd gratis in Google Cloud TTS
+  }
+}
 
 async function synthesizeTts(text, voice = 'Charon') {
   const clean = cleanSpeechText(text).slice(0, 600)
   if (!clean) return null
 
-  // Alleen de gesproken tekst in contents (anders leest Gemini TTS een instructie-zin hardop mee!)
+  // 1. Probeer eerst razendsnelle Cloud Chirp 3 HD TTS (~0,4s, MP3)
+  if (Date.now() >= cloudTtsRetryAt) {
+    try {
+      return await synthesizeCloudTts(clean, voice)
+    } catch (e) {
+      if (e.status === 403 || e.status === 401) cloudTtsRetryAt = Date.now() + 60000
+      console.warn('[jarvis] Cloud TTS overgeslagen, val terug op Gemini TTS:', e.status, e.message)
+    }
+  }
+
+  // 2. Fallback: Gemini Native TTS (WAV)
   const payload = {
     contents: [{ parts: [{ text: clean }] }],
     generationConfig: {
@@ -304,11 +349,20 @@ async function handleTurn(uid, body) {
     // Bewaar exacte ruwe model-content (incl. thoughtSignature bij Gemini 3!)
     contents.push(content)
 
+    let earlySay = ''
+    const onlyLiveCalls = calls.every(p => p.functionCall.name === 'hypex_show' || p.functionCall.name === 'hypex_topic')
+    const inlineText = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim()
+
     const responses = await Promise.all(calls.map(async (part) => {
       const { name, args } = part.functionCall
+      const cleanArgs = { ...(args || {}) }
+      if (name === 'hypex_show' && typeof cleanArgs.say === 'string' && cleanArgs.say.trim()) {
+        earlySay = cleanArgs.say.trim()
+        delete cleanArgs.say
+      }
       toolsUsed.push(name)
       try {
-        const res = await mcp.callTool(name, args || {})
+        const res = await mcp.callTool(name, cleanArgs)
         const compact = mcp.compactOut(res, name) ?? { ok: true }
         const responseObj = (compact && typeof compact === 'object' && !Array.isArray(compact)) ? compact : { result: compact }
         return { functionResponse: { name, response: responseObj } }
@@ -316,6 +370,14 @@ async function handleTurn(uid, body) {
         return { functionResponse: { name, response: { error: e.message || 'Tool-fout' } } }
       }
     }))
+
+    // Als deze ronde alleen hypex_show/hypex_topic deed én er is al een gesproken antwoord (say of tekst): direct klaar!
+    const fastReply = earlySay || (onlyLiveCalls ? inlineText : '')
+    if (onlyLiveCalls && fastReply) {
+      silent = fastReply === '[STILTE]'
+      reply = silent ? '' : cleanSpeechText(fastReply)
+      break
+    }
 
     contents.push({ role: 'user', parts: responses })
   }
