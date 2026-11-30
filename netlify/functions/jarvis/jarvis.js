@@ -108,7 +108,6 @@ function buildSystemPrompt(activeTab) {
     `- Snelheid is cruciaal: roep data-tools parallel aan, en zodra je de info hebt roep je hypex_show aan MET het veld "say" (jouw korte gesproken antwoord van 1-2 zinnen) zodat je in één keer klaar bent zonder extra ronde.`,
     `- Gebruik hypex_show actief om de juiste dag/week, taak, notitie, kaart, tab of een voorstel-tijdvak op het scherm te laten oplichten, en zet kernpunten in points zodat je gesproken antwoord lekker kort blijft.`,
     `- Bevestig snelle aanpassingen kort en zelfverzekerd. Vraag voor destructieve acties (verwijderen, budgetten wijzigen, banktransacties verwerken) eerst kort bevestiging.`,
-    `- Als een spraakopname alleen stilte, ruis of een los klikje bevat zonder verstaanbare vraag of opdracht, roep dan geen tools aan en antwoord exact met [STILTE].`,
     ``,
     mcp.INSTRUCTIONS,
   ].join('\n')
@@ -257,10 +256,11 @@ async function handleTurn(uid, body) {
   if (body.audio && typeof body.audio.data === 'string' && body.audio.data.length > 20) {
     const mimeType = String(body.audio.mimeType || 'audio/webm').split(';')[0]
     userParts.push({ inlineData: { mimeType, data: body.audio.data } })
+    const defaultPrompt = body.fromHandsfree
+      ? 'Luister naar dit spraakbericht van Fachri en help hem als Jarvis. Alleen als de hele opname uitsluitend stilte of achtergrondruis zonder enige spraak is, antwoord exact met [STILTE].'
+      : 'Luister goed naar dit Nederlandse spraakbericht van Fachri en antwoord als Jarvis.'
     userParts.push({
-      text: (typeof body.text === 'string' && body.text.trim())
-        ? body.text.trim()
-        : 'Luister naar dit spraakbericht van Fachri en help hem als Jarvis. Als er niets verstaanbaars gezegd is, antwoord dan exact met [STILTE].',
+      text: (typeof body.text === 'string' && body.text.trim()) ? body.text.trim() : defaultPrompt,
     })
   } else if (typeof body.text === 'string' && body.text.trim()) {
     userParts.push({ text: body.text.trim() })
@@ -352,7 +352,7 @@ async function handleTurn(uid, body) {
 
   if (silent) {
     await live.broadcast(uid, { kind: 'jarvis', phase: 'idle' }).catch(() => {})
-    return { reply: '', silent: true, toolsUsed, model: modelId, tier, usage: { ...usage, costUsd: calcCost(usage, tier) } }
+    return { reply: '', silent: true, toolsUsed, model: modelId, tier, rounds, usage: { ...usage, costUsd: calcCost(usage, tier) } }
   }
 
   const brainMs = Date.now() - t0
