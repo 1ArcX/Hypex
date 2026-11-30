@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react'
-import { X, ChevronRight } from 'lucide-react'
+import { X, ChevronRight, Mic, MicOff, Square, Volume2, VolumeX, RotateCcw, Send, Radio } from 'lucide-react'
 import { useLiveStore } from './liveStore'
+import { useJarvisVoice } from './useJarvisVoice'
 import './live.css'
 
-// HUD-laag van Hypex Live ("Jarvis"-stijl, eigen ontwerp): hoekbeugels, statuslabel, orb + onderwerp-paneel en
-// meldingen. Ligt over de hele app (pointer-events alleen op het paneel). Aan/uit met Ctrl + J of de knop in de
-// navigatie; de seintjes komen uit useHypexLive.
+// HUD-laag van Hypex Live ("Jarvis"): hoekbeugels, statuslabel, audio-reactieve orb, spraakbediening
+// (Gemini 3 Flash / 3.1 Pro + alle Hypex-tools + Gemini TTS), onderwerp-paneel en meldingen.
+// Aan/uit met Ctrl + J of de knop in de navigatie; Alt + J start/stopt praten.
 const COLLAPSE_KEY = 'hypex_live_collapsed'
 
-export function LiveOrb({ size = 44, pulse = 0, status }) {
+export function LiveOrb({ size = 44, pulse = 0, status, phase = 'idle', level = 0 }) {
   const [hit, setHit] = useState(false)
   useEffect(() => {
     if (!pulse) return
@@ -16,29 +17,47 @@ export function LiveOrb({ size = 44, pulse = 0, status }) {
     const t = setTimeout(() => setHit(false), 900)
     return () => clearTimeout(t)
   }, [pulse])
+  const coreScale = phase === 'listening' || phase === 'speaking' ? (1 + level * 0.55).toFixed(3) : undefined
   return (
-    <span className={`hl-orb${hit ? ' is-hit' : ''}${status === 'connected' ? '' : ' is-idle'}`} style={{ width: size, height: size }} aria-hidden="true">
+    <span
+      className={`hl-orb${hit ? ' is-hit' : ''}${status === 'connected' || phase !== 'idle' ? '' : ' is-idle'} is-p-${phase}`}
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
       <svg viewBox="0 0 100 100">
         <circle className="hl-orb-r1" cx="50" cy="50" r="46" />
         <circle className="hl-orb-r2" cx="50" cy="50" r="36" />
         <circle className="hl-orb-r3" cx="50" cy="50" r="27" />
-        <circle className="hl-orb-core" cx="50" cy="50" r="15" />
+        <circle
+          className="hl-orb-core"
+          cx="50"
+          cy="50"
+          r="15"
+          style={coreScale ? { transform: `scale(${coreScale})` } : undefined}
+        />
       </svg>
     </span>
   )
 }
 
 const STATUS = {
-  connected: 'verbonden met Claude',
+  connected: 'gereed',
   connecting: 'verbinden…',
-  error: 'geen verbinding',
+  error: 'geen live-kanaal',
   off: 'offline',
+}
+const PHASE_LABEL = {
+  listening: 'luistert…',
+  thinking: 'denkt na…',
+  speaking: 'spreekt…',
 }
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
 
-export default function LiveHud({ onClose, isMobile }) {
+export default function LiveHud({ onClose, isMobile, activePage }) {
   const { status, topic, log, toasts, pulse } = useLiveStore()
+  const jarvis = useJarvisVoice({ activePage })
+  const [draft, setDraft] = useState('')
   const [collapsed, setCollapsed] = useState(() => {
     try { const v = localStorage.getItem(COLLAPSE_KEY); return v == null ? !!isMobile : v === '1' } catch { return !!isMobile }
   })
@@ -51,45 +70,165 @@ export default function LiveHud({ onClose, isMobile }) {
     return () => clearTimeout(t)
   }, [pulse])
 
-  const empty = !topic.title && !topic.points.length && !log.length
+  // Alt + J: direct praten of Jarvis onderbreken (zolang Live open is)
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault()
+        jarvis.toggleMic()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [jarvis.toggleMic])
+
+  const lastReply = [...jarvis.messages].reverse().find(m => m.role === 'model')
+  const empty = !topic.title && !topic.points.length && !log.length && !lastReply
+  const statusText = PHASE_LABEL[jarvis.phase] || STATUS[status] || status
+  const dotClass = jarvis.phase !== 'idle' ? `is-${jarvis.phase}` : `is-${status}`
+
+  const submitDraft = (e) => {
+    e.preventDefault()
+    if (!draft.trim()) return
+    jarvis.sendText(draft)
+    setDraft('')
+  }
 
   return (
     <div className={`hl-root${isMobile ? ' is-mobile' : ''}`} role="region" aria-label="Hypex Live">
       <span className="hl-corner tl" /><span className="hl-corner tr" /><span className="hl-corner bl" /><span className="hl-corner br" />
-      <div className={`hl-edge${flash ? ' is-flash' : ''}`} />
+      <div className={`hl-edge${flash || jarvis.phase === 'listening' ? ' is-flash' : ''}`} />
 
       {!isMobile && (
         <div className="hl-status">
-          <span className={`hl-dot is-${status}`} />
-          <span className="hl-mono">HYPEX // LIVE</span>
-          <span className="hl-mono hl-status-text">{STATUS[status] || status}</span>
+          <span className={`hl-dot ${dotClass}`} />
+          <span className="hl-mono">JARVIS // LIVE</span>
+          <span className="hl-mono hl-status-text">{statusText}</span>
         </div>
       )}
 
       {collapsed ? (
-        <button type="button" className="hl-orb-btn" onClick={() => setCol(false)} aria-label="Hypex Live-paneel openen" title="Hypex Live">
-          <LiveOrb size={isMobile ? 46 : 54} pulse={pulse} status={status} />
-        </button>
+        <div className="hl-collapsed-stack">
+          <button type="button" className="hl-orb-btn" onClick={() => setCol(false)} aria-label="Jarvis-paneel openen" title="Hypex Jarvis openen">
+            <LiveOrb size={isMobile ? 46 : 54} pulse={pulse} status={status} phase={jarvis.phase} level={jarvis.level} />
+          </button>
+          <button
+            type="button"
+            className={`hl-mini-mic is-${jarvis.phase}`}
+            onClick={jarvis.toggleMic}
+            aria-label="Praat met Jarvis"
+            title="Praat met Jarvis (Alt + J)"
+          >
+            {jarvis.phase === 'listening' ? <Square size={14} /> : <Mic size={16} />}
+          </button>
+        </div>
       ) : (
         <aside className="hl-panel" aria-live="polite">
           <div className="hl-panel-head">
-            <LiveOrb size={46} pulse={pulse} status={status} />
+            <LiveOrb size={46} pulse={pulse} status={status} phase={jarvis.phase} level={jarvis.level} />
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div className="hl-name">Hypex</div>
-              <div className="hl-mono hl-sub"><span className={`hl-dot is-${status}`} /> {STATUS[status] || status}</div>
+              <div className="hl-name">Jarvis</div>
+              <div className="hl-mono hl-sub"><span className={`hl-dot ${dotClass}`} /> {statusText}</div>
             </div>
+            <button
+              type="button"
+              className={`hl-icon${jarvis.muted ? ' is-active' : ''}`}
+              onClick={() => jarvis.setMuted(!jarvis.muted)}
+              aria-label={jarvis.muted ? 'Stem aan' : 'Stem dempen'}
+              title={jarvis.muted ? 'Stem staat uit' : 'Stem dempen'}
+            >
+              {jarvis.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </button>
+            <button
+              type="button"
+              className="hl-icon"
+              onClick={jarvis.resetChat}
+              aria-label="Nieuw gesprek"
+              title="Nieuw gesprek (geschiedenis wissen)"
+            >
+              <RotateCcw size={13} />
+            </button>
             <button type="button" className="hl-icon" onClick={() => setCol(true)} aria-label="Paneel inklappen" title="Inklappen"><ChevronRight size={15} /></button>
-            <button type="button" className="hl-icon" onClick={onClose} aria-label="Live-modus uit" title="Live-modus uit (Ctrl + J)"><X size={15} /></button>
+            <button type="button" className="hl-icon" onClick={() => { jarvis.stopAll(); onClose() }} aria-label="Live-modus uit" title="Live-modus uit (Ctrl + J)"><X size={15} /></button>
           </div>
+
+          {/* Modelkeuze (Flash / Pro) + Handsfree + maandteller */}
+          <div className="hl-controls">
+            <div className="hl-seg" role="group" aria-label="Model">
+              <button type="button" className={jarvis.model === 'flash' ? 'is-on' : ''} onClick={() => jarvis.setModel('flash')} title="Gemini 3 Flash (snel & zuinig)">Flash</button>
+              <button type="button" className={jarvis.model === 'pro' ? 'is-on' : ''} onClick={() => jarvis.setModel('pro')} title="Gemini 3.1 Pro (slimst)">Pro</button>
+            </div>
+            <button
+              type="button"
+              className={`hl-pill${jarvis.handsfree ? ' is-on' : ''}`}
+              onClick={() => jarvis.setHandsfree(!jarvis.handsfree)}
+              title="Automatisch weer luisteren zodra Jarvis is uitgesproken"
+            >
+              <Radio size={11} /> Handsfree
+            </button>
+            <span className="hl-mono hl-spend" title="Geschat verbruik deze maand (veilige stop bij $8,50 binnen je gratis $10-credits)">
+              ${jarvis.monthSpend.toFixed(2)}
+            </span>
+          </div>
+
+          {/* Spraakbalk */}
+          <div className="hl-voice-row">
+            <button
+              type="button"
+              className={`hl-mic-btn is-${jarvis.phase}`}
+              onClick={jarvis.toggleMic}
+              title="Klik of druk Alt + J"
+            >
+              <span className="hl-mic-meter" style={{ transform: `scaleX(${Math.max(0, Math.min(1, jarvis.level))})` }} />
+              <span className="hl-mic-content">
+                {jarvis.phase === 'listening' ? <Square size={14} /> : jarvis.phase === 'speaking' ? <MicOff size={15} /> : <Mic size={15} />}
+                <span>
+                  {jarvis.phase === 'listening'
+                    ? 'Luistert… (klik om te sturen)'
+                    : jarvis.phase === 'thinking'
+                      ? 'Denkt na…'
+                      : jarvis.phase === 'speaking'
+                        ? 'Spreekt… (onderbreken)'
+                        : 'Praat met Jarvis'}
+                </span>
+              </span>
+            </button>
+            {jarvis.phase !== 'idle' && (
+              <button type="button" className="hl-stop-btn" onClick={jarvis.stopAll} title="Stoppen" aria-label="Stoppen">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {jarvis.error && (
+            <div className="hl-warn">
+              {jarvis.error}
+              {jarvis.monthSpend >= jarvis.monthlyCap && !jarvis.capBypassed && (
+                <button type="button" className="hl-warn-btn" onClick={() => jarvis.setCapBypassed(true)}>Toch doorgaan</button>
+              )}
+            </div>
+          )}
 
           {status === 'error' && (
             <p className="hl-warn">Geen verbinding met het live-kanaal. Draai eenmalig de migratie <code>add_hypex_live.sql</code> in Supabase.</p>
           )}
 
+          {lastReply && (
+            <section className="hl-sec">
+              <div className="hl-mono">JARVIS</div>
+              <div className="hl-reply">{lastReply.text}</div>
+              {lastReply.tools?.length > 0 && (
+                <div className="hl-tools">
+                  {[...new Set(lastReply.tools)].slice(0, 5).map(t => <span key={t}>{t}</span>)}
+                </div>
+              )}
+            </section>
+          )}
+
           {empty ? (
             <div className="hl-empty">
-              <div className="hl-mono">STAND-BY</div>
-              <p>Praat met Claude in de Claude-app. Waar jullie het over hebben verschijnt hier, en Hypex springt mee naar die dag of taak.</p>
+              <div className="hl-mono">STAND-BY · ALT + J</div>
+              <p>Tik op <strong>Praat met Jarvis</strong> om direct te praten — of gebruik Claude. Hypex springt live mee naar je agenda, taken, geld of notities.</p>
             </div>
           ) : (
             <>
@@ -108,11 +247,25 @@ export default function LiveHud({ onClose, isMobile }) {
               {log.length > 0 && (
                 <section className="hl-sec">
                   <div className="hl-mono">LOG</div>
-                  <ol className="hl-log">{log.slice(0, 8).map((l, i) => <li key={l.at + '-' + i}><span>{hhmm(l.at)}</span>{l.text}</li>)}</ol>
+                  <ol className="hl-log">{log.slice(0, 6).map((l, i) => <li key={l.at + '-' + i}><span>{hhmm(l.at)}</span>{l.text}</li>)}</ol>
                 </section>
               )}
             </>
           )}
+
+          <form className="hl-input-row" onSubmit={submitDraft}>
+            <input
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Of typ iets naar Jarvis…"
+              disabled={jarvis.phase === 'thinking'}
+            />
+            <button type="submit" disabled={!draft.trim() || jarvis.phase === 'thinking'} aria-label="Versturen">
+              <Send size={13} />
+            </button>
+          </form>
+
           <div className="hl-scanline" />
         </aside>
       )}
