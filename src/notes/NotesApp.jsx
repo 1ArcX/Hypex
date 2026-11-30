@@ -8,6 +8,7 @@ import { Menu, PromptAlert, useLongPress, FloatBar } from './parts'
 import { useSortable } from './useSortable'
 import { preview } from './noteFormat'
 import './notes.css'
+import { useLiveStore } from '../live/liveStore'
 
 // Notities in Apple Notes-stijl.
 //  - Telefoon: Mappen → Lijst → Notitie als iOS-stapel (push/pop-animaties, terugvegen vanaf de linkerrand),
@@ -188,6 +189,15 @@ function MacNotes({ data, fh, folders, notes, loaded, needsMigration, pin, done,
   }, [openNoteId, loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (k) => { data.flush(); setFolderKey(k); setQuery(''); try { localStorage.setItem('notes_folder', k) } catch {} }
+  // Hypex Live: Claude opent een map (hypex_show view=notities, folder="Updates")
+  const liveShow = useLiveStore(st => st.show)
+  useEffect(() => {
+    if (!loaded || !liveShow?.folder || liveShow.view !== 'notities' || Date.now() - liveShow.at > 8000) return
+    const want = String(liveShow.folder).trim().toLowerCase()
+    const k = want === 'alle notities' || want === 'alle' ? 'all' : want === 'notities' ? 'none'
+      : (folders.find(f => (f.name || '').toLowerCase() === want) || folders.find(f => (f.name || '').toLowerCase().includes(want)))?.id
+    if (k) choose(k)
+  }, [liveShow?.at, loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   const newNote = () => {
     const n = data.createNote(key === 'all' || key === 'none' ? null : key)
     if (n) { setQuery(''); setSelectedId(n.id) }

@@ -45,6 +45,7 @@ import { useRecapDue } from './recap/useRecapDue'
 import { useHypexLive } from './live/useHypexLive'
 import { useLiveStore } from './live/liveStore'
 import LiveHud from './live/LiveHud'
+import { spotlight, clickTab, clearSpotlight } from './live/spotlight'
 import { useIsDesktop } from './hooks/useIsDesktop'
 
 // Minder gebruikte / zware pagina's (Geld → recharts, Jumbo → maplibre) pas laden bij openen
@@ -612,14 +613,27 @@ export default function App() {
   // Wijzigingen worden altijd meteen opgehaald; meespringen naar een dag/taak alleen in Live-modus (Ctrl + J).
   const liveOn = useLiveStore(s => s.on)
   const isDesktopApp = useIsDesktop()
+  // Agenda-sleutel zoals Timeline die gebruikt: feed-items heten daar event:external:<id>
+  const liveKey = (raw, itemType) => {
+    let s = String(raw || '').trim()
+    if (!s) return null
+    let kind = itemType === 'task' ? 'task' : 'event'
+    const m = s.match(/^(task|event):(.*)$/)
+    if (m) { kind = m[1]; s = m[2] }
+    if (s.startsWith('feed:')) return `event:external:${s.slice(5)}`
+    return `${kind}:${s}`
+  }
   const showLive = async (p) => {
     const view = p.view || 'agenda'
+    clearSpotlight()
+    if (view !== 'task') setDetailTask(null) // nieuwe weergave → vorig taakvenster dicht
     if (view === 'agenda') {
       const date = p.date || todayISO()
-      const id = p.id ? String(p.id).replace(/^feed:/, '') : null
-      const highlightKey = id ? `${p.item_type === 'task' ? 'task' : 'event'}:${id}` : null
-      useLiveStore.getState().setShow({ view: 'agenda', date, range: p.range || 'day', id })
-      setAgendaJump({ date: new Date(date + 'T12:00'), highlightKey })
+      const keys = [...(p.ids || []), ...(p.id ? [p.id] : [])].map(x => liveKey(x, p.item_type)).filter(Boolean)
+      useLiveStore.getState().setShow({
+        view: 'agenda', date, keys, types: p.type ? [p.type] : [], slot: p.slot || null, proposal: p.proposal || null, scroll_to: p.scroll_to || null,
+      })
+      setAgendaJump({ date: new Date(date + 'T12:00'), highlightKey: null })
       handleSetActivePage('agenda')
     } else if (view === 'task' && p.id) {
       let t = tasks.find(x => x.id === p.id)
@@ -628,8 +642,12 @@ export default function App() {
     } else if (view === 'note' && p.id) {
       setNoteJump(p.id); handleSetActivePage('notities')
     } else if (['dashboard', 'taken', 'focus', 'recap', 'notities'].includes(view) || (view === 'geld' && isAdmin)) {
+      if (view === 'notities' && p.folder) useLiveStore.getState().setShow({ view: 'notities', folder: p.folder })
       handleSetActivePage(view)
     }
+    // Daarna: tab aanklikken en/of kaarten oplichten (wacht zelf tot de pagina er is)
+    if (p.tab) await clickTab(p.tab)
+    if (p.section?.length) spotlight(p.section)
   }
   useHypexLive(user?.id, {
     refresh: (area) => {
@@ -645,7 +663,8 @@ export default function App() {
     // Live-modus: nieuw/gewijzigd item met een datum → die dag in de agenda, item opgelicht
     onChangeShow: (c) => {
       if (c.action === 'deleted' || !c.item?.date || !['tasks', 'events', 'feeds'].includes(c.area)) return
-      showLive({ view: 'agenda', date: c.item.date, id: c.item.id, item_type: c.area === 'tasks' ? 'task' : 'event' })
+      const id = c.item.id && c.item.feed ? `feed:${c.item.id}` : c.item.id
+      showLive({ view: 'agenda', date: c.item.date, id, item_type: c.area === 'tasks' ? 'task' : 'event' })
     },
   })
 

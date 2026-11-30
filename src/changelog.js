@@ -6,6 +6,19 @@
 
 export const RELEASES = [
   {
+    id: 59,
+    date: '2026-11-30',
+    title: 'Hypex Live: slimmer meekijken',
+    items: [
+      { area: 'app', text: "Claude kan nu meerdere items tegelijk oplichten, bijvoorbeeld beide rijlessen in een week, of alles van één type, zoals al je werk volgende week." },
+      { area: 'agenda', text: "Op de pc toont Live altijd de weekweergave en licht de dag daarbinnen op. Hypex scrollt vanzelf naar het juiste tijdstip, ook 's avonds. Het scan-effect is korter." },
+      { area: 'agenda', text: "Claude kan een tijdvak aanwijzen en er een voorstel neerzetten, zoals \"witte was 17:45–19:45\". Met Accepteren wordt het een taak, met Weigeren verdwijnt het." },
+      { area: 'app', text: "Claude kan losse onderdelen aanwijzen, zoals De dag in uren, de Geld-kaart, Werkuren of Prognose, en tabs openen zoals Enveloppen of Jaar. In Notities kan Claude een map openen." },
+      { area: 'notities', text: "Past Claude een notitie aan die open staat, dan verschijnt de nieuwe tekst meteen in de notitie zelf. Ben je net aan het typen, dan gaat jouw tekst voor." },
+      { area: 'app', text: "Een taakvenster dat Claude opende gaat dicht zodra Claude iets anders laat zien. De connector stuurt veel kortere antwoorden, zodat Claude minder van je limiet verbruikt." },
+    ],
+  },
+  {
     id: 58,
     date: '2026-11-30',
     title: 'Hypex Live',

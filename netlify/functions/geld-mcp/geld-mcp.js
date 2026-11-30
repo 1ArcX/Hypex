@@ -279,7 +279,7 @@ const TOOLS = [
           emoji: { type: 'string' }, category: { type: 'string', description: 'Inkomenscategorie (standaard salaris)' },
           remove: { type: 'boolean', description: 'true = deze bron verwijderen' } } } },
     } } },
-  { name: 'fill_recurring_income', description: 'Terugkerend inkomen invullen, precies zoals de knop "Invullen" / "Nu invullen" in Geld → Inkomsten & sparen → Terugkerend: maakt een inkomen met de naam en categorie van de bron en markeert de bron voor die periode als ingevuld (de app toont dan "Ingevuld" en schuift "volgende" door). Periode: maandelijks = kalendermaand van date, interval = rond de betaaldag. Met bank_transaction_id wordt de banktransactie gekoppeld: was die al als inkomen toegevoegd, dan wordt díe boeking de invulling (geen tweede inkomen); anders komt hij op matched. Met expense_id neem je een bestaande losse inkomensboeking over. Staat er in de periode al een losse boeking die erop lijkt, dan weigert de tool en noemt die boeking (geef dan expense_id/bank_transaction_id mee, of force). Weigert als de bron voor die periode al is ingevuld. undo: true draait de invulling terug (een overgenomen boeking krijgt zijn oude naam/bedrag terug, een nieuwe wordt verwijderd). Kijk eerst bij get_budget_config → recurring_income_status (possible_match) en vraag ALTIJD bevestiging (bron, bedrag, datum, welke boeking) voordat je invult of terugdraait.',
+  { name: 'fill_recurring_income', description: 'Vaste inkomstenbron voor een periode invullen (= knop "Invullen" in Geld): maakt het inkomen en markeert de bron als ingevuld. bank_transaction_id koppelt de banktransactie (al toegevoegd = die boeking wordt de invulling); expense_id neemt een losse boeking over. Weigert bij een al ingevulde periode of een gelijkende losse boeking (dan id meegeven of force). undo: true draait terug. Check eerst get_budget_config → recurring_income_status en vraag ALTIJD bevestiging.',
     inputSchema: { type: 'object', properties: {
       id: { type: 'string', description: 'Id van de bron, bv. rec_1776029038292 (zie get_budget_config)' },
       amount: { type: ['number', 'string'], description: 'Ontvangen bedrag als dat afwijkt (standaard het bedrag van de banktransactie, anders dat van de bron)' },
@@ -622,7 +622,9 @@ const GELD_INSTRUCTIONS = 'Geld-app van Fachri (Hypex Dash). Bedragen in euro. G
   'Uitgaven tijdens een eerdere vakantie (vacation_history) tellen niet tegen het maandbudget; get_overview toont ze onder vacation_excluded. ' +
   'Instellingen: update_budget_config (ook vaste inkomsten), manage_category (eigen categorieën), update_savings_account (spaarrekening hernoemen/doel). ' +
   'Vraag bevestiging voordat je transacties verwijdert, budgetten wijzigt, banktransacties verwerkt of vaste inkomsten invult/terugdraait.'
-const INSTRUCTIONS = `${planner.INSTRUCTIONS}
+const INSTRUCTIONS = `Antwoorden zijn compact: een ontbrekend veld betekent leeg/nee (false), prioriteit zonder veld = normaal, lange beschrijvingen zijn ingekort (…).
+
+${planner.INSTRUCTIONS}
 
 ${live.INSTRUCTIONS}
 
@@ -630,6 +632,29 @@ ${study.INSTRUCTIONS}
 
 ${GELD_INSTRUCTIONS}`
 const ALL_TOOLS = [...planner.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
+
+// Tool-uitkomst inkorten voor Claude: null/''/[]/{}/false weg (ontbreekt = nee/leeg), standaardprioriteit weg,
+// lange beschrijvingen (bv. WDK/MijnX-feedteksten) afkappen. Volledige tekst van één item: get_note / list_agenda met type.
+const LONG_TEXT_KEYS = new Set(['description', 'note', 'notes'])
+const FULL_TEXT_TOOLS = new Set(['get_note', 'get_recap', 'list_recaps'])
+function compactOut(v, tool, key, depth = 0) {
+  if (Array.isArray(v)) {
+    const out = v.map(x => compactOut(x, tool, undefined, depth + 1)).filter(x => x !== undefined)
+    return out.length ? out : undefined
+  }
+  if (v && typeof v === 'object') {
+    const out = {}
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'priority' && x === 'normaal') continue
+      const y = compactOut(x, tool, k, depth + 1)
+      if (y !== undefined) out[k] = y
+    }
+    return Object.keys(out).length ? out : undefined
+  }
+  if (v === null || v === undefined || v === '' || (v === false && depth > 1)) return undefined
+  if (typeof v === 'string' && LONG_TEXT_KEYS.has(key) && !FULL_TEXT_TOOLS.has(tool) && v.length > 160) return v.slice(0, 157) + '…'
+  return v
+}
 
 async function handleMessage(msg) {
   const { id, method, params } = msg || {}
@@ -655,7 +680,8 @@ async function handleMessage(msg) {
       if (!ALL_TOOLS.some(t => t.name === name)) return fail(-32602, `Onbekende tool: ${name}`)
       try {
         const result = await callTool(name, params?.arguments || {})
-        return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result })
+        // Compact (tokens!): geen opmaak-spaties, geen dubbele structuredContent, lege/false velden weg
+        return ok({ content: [{ type: 'text', text: JSON.stringify(compactOut(result, name) ?? {}) }] })
       } catch (e) {
         return ok({ content: [{ type: 'text', text: `Fout: ${e.message}` }], isError: true })
       }

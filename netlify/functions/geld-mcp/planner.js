@@ -781,7 +781,8 @@ async function callTool(sb, uid, name, args = {}) {
       date: day, weekday: WEEKDAYS[dow(day)], now: day === today ? localHM(now) : undefined,
       agenda: items.map(x => slimEvent(x, types)),
       ...(day === today && current.length ? { now_busy: current.map(x => slimEvent(x, types)) } : {}),
-      ...(day === today && next ? { next: { ...slimEvent(next, types), starts_in_min: Math.round((+next.start - now) / 60000) } } : {}),
+      // Alleen een verwijzing: het item zelf staat al in agenda (scheelt tokens)
+      ...(day === today && next ? { next: (e => ({ id: e.id, title: e.title, ...(e.leave_at ? { leave_at: e.leave_at } : {}), starts_in_min: Math.round((+next.start - now) / 60000) }))(slimEvent(next, types)) } : {}),
       tasks: {
         urgent: onDay.filter(t => t.priority === 1).map(t => slimTask(t, types, today)),
         overdue: overdue.map(t => slimTask(t, types, today)),
@@ -790,7 +791,6 @@ async function callTool(sb, uid, name, args = {}) {
         routines: tasks.filter(t => routineDueOn(t, day, today, logs)).map(t => slimTask(t, types, today, { day, logs })),
         unplanned_count: open.filter(t => !t.date).length,
       },
-      completed: logs.map(c => c.title),
       // Vandaag (of op de gevraagde dag) afgerond, met tijdstip: taken én routines
       completed_today: logs.slice().sort((a, b) => String(a.completed_at).localeCompare(String(b.completed_at)))
         .map(c => ({ title: c.title, ...(c.recurring ? { routine: true } : {}), time: c.completed_at ? localHM(c.completed_at) : null })),

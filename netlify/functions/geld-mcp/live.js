@@ -2,7 +2,8 @@
 // (REST, privékanaal `hypex-live:<user_id>`; de app luistert in src/live/useHypexLive.js). Kost geen
 // databaseverkeer en geen extra Netlify-aanroepen: het gaat mee in de tool-aanroep die toch al gebeurt.
 //  - Na elke schrijf-tool: { kind: 'changed', area, action, item } → app ververst dat deel meteen en licht het op.
-//  - hypex_show: { kind: 'show', view, date, range, id } → in Live-modus springt Hypex daarheen.
+//  - hypex_show: { kind: 'show', view, date, ids, type, slot, proposal, scroll_to, section, tab, folder, id }
+//    (+ optioneel onderwerp/punten in dezelfde aanroep) → in Live-modus springt Hypex daarheen.
 //  - hypex_topic: { kind: 'topic', title, points, log, clear } → onderwerp-paneel.
 
 const SUPABASE_URL = process.env.SUPABASE_URL
@@ -12,11 +13,13 @@ const topic = (uid) => `hypex-live:${uid}`
 
 async function broadcast(uid, payload) {
   if (!SUPABASE_URL || !SERVICE_KEY || !uid) return false
+  const list = (Array.isArray(payload) ? payload : [payload]).filter(Boolean)
+  if (!list.length) return true
   try {
     const r = await fetch(`${SUPABASE_URL}/realtime/v1/api/broadcast`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}` },
-      body: JSON.stringify({ messages: [{ topic: topic(uid), event: 'live', payload: { ...payload, at: Date.now() }, private: true }] }),
+      body: JSON.stringify({ messages: list.map(p => ({ topic: topic(uid), event: 'live', payload: { ...p, at: Date.now() }, private: true })) }),
       signal: AbortSignal.timeout(3000),
     })
     if (!r.ok) console.warn('[live] broadcast', r.status, await r.text().catch(() => ''))
@@ -58,54 +61,71 @@ function changeOf(name, args, result) {
   }
 }
 
+const HM = { type: 'string', description: 'HH:MM' }
 const TOOLS = [
   {
     name: 'hypex_show',
-    description: 'Laat in de geopende Hypex-app zien waar je het over hebt (Hypex Live). Gebruik dit uit jezelf tijdens het gesprek: '
-      + 'praat je over een dag of week, toon die in de agenda; over een taak, notitie, je geld, focus of recap, open die. '
-      + 'Alleen tonen, verandert niets (geen bevestiging nodig). Werkt alleen als Live-modus in Hypex aan staat; anders gebeurt er niets.',
+    description: 'Hypex Live: laat in de app zien waar het gesprek over gaat. Verandert niets, geen bevestiging nodig. '
+      + 'Combineer alles in één aanroep (ook onderwerp/punten). Agenda op pc = weekweergave met de dag opgelicht. '
+      + 'section = zichtbare kaarttitel(s) om op te lichten, bv. dashboard: Vandaag, Volgende, Geld, Werkuren, Deadlines, Nog in te plannen, Komende dagen; '
+      + 'recap: De dag in uren, Gepland tegenover gedaan, Studeren, Doelen voor vandaag; geld: Nog over deze maand, Vandaag, Deze week, Inkomsten, Prognose, Spaarstreak, Rekeningen. '
+      + 'tab = tab om aan te klikken, bv. geld: Enveloppen, Jaar, Home; recap: Vandaag, Week, Geschiedenis.',
     inputSchema: {
       type: 'object',
       properties: {
-        view: { type: 'string', enum: ['agenda', 'task', 'note', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'], description: 'Wat tonen' },
-        date: { type: 'string', description: 'YYYY-MM-DD (agenda: welke dag/week)' },
-        range: { type: 'string', enum: ['day', 'week'], description: 'agenda: dag of week (standaard dag)' },
-        id: { type: 'string', description: 'task/note: id; agenda: optioneel id van een eigen event (of feed:<id>) of taak om op te lichten' },
-        item_type: { type: 'string', enum: ['event', 'task'], description: 'agenda + id: soort item' },
+        view: { type: 'string', enum: ['agenda', 'task', 'note', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'] },
+        date: { type: 'string', description: 'YYYY-MM-DD (agenda)' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'agenda: items om op te lichten: feed:<id>, event:<id> of task:<id>' },
+        type: { type: 'string', description: 'agenda: alle items van dit type in beeld oplichten (Werk, School, Sport…)' },
+        slot: { type: 'object', properties: { start: HM, end: HM }, description: 'agenda: tijdvak op date oplichten' },
+        proposal: { type: 'object', properties: { title: { type: 'string' }, type: { type: 'string' } }, description: 'agenda + slot: voorstel als spook-blok; de gebruiker accepteert (wordt een taak) of weigert' },
+        scroll_to: HM,
+        id: { type: 'string', description: 'task/note: id' },
+        section: { type: 'array', items: { type: 'string' }, description: 'Kaarttitel(s) om op te lichten' },
+        tab: { type: 'string', description: 'Tab om aan te klikken' },
+        folder: { type: 'string', description: 'notities: map openen' },
+        title: { type: 'string', description: 'Onderwerp voor het paneel' },
+        points: { type: 'array', items: { type: 'string' }, description: 'Kernpunten (vervangt de lijst, max ~6)' },
+        log: { type: 'string', description: 'Eén logregel' },
       },
-      required: ['view'],
     },
   },
   {
     name: 'hypex_topic',
-    description: 'Werk het onderwerp-paneel in Hypex Live bij: waar het gesprek over gaat en de belangrijkste punten (kort, max. ~6). '
-      + 'Gebruik aan het begin van een onderwerp en als er een belangrijk punt of besluit bijkomt. `log` voegt één regel toe aan het logboek. '
-      + 'Geen bevestiging nodig.',
+    description: 'Hypex Live: alleen het onderwerp-paneel bijwerken (title, points, log, clear). Liever via hypex_show als je toch iets toont.',
     inputSchema: {
       type: 'object',
-      properties: {
-        title: { type: 'string', description: 'Onderwerp (kort)' },
-        points: { type: 'array', items: { type: 'string' }, description: 'Belangrijkste punten (vervangt de lijst)' },
-        log: { type: 'string', description: 'Eén regel voor het logboek' },
-        clear: { type: 'boolean', description: 'Paneel leegmaken (gesprek klaar)' },
-      },
+      properties: { title: { type: 'string' }, points: { type: 'array', items: { type: 'string' } }, log: { type: 'string' }, clear: { type: 'boolean' } },
     },
   },
 ]
 const NAMES = new Set(TOOLS.map(t => t.name))
 
+const topicOf = (args) => {
+  const points = Array.isArray(args.points) ? args.points.map(String).slice(0, 8) : undefined
+  if (args.title === undefined && points === undefined && !args.log && !args.clear) return null
+  return { kind: 'topic', title: args.title ?? undefined, points, log: args.log || undefined, clear: !!args.clear }
+}
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '')
+const isHm = (t) => /^\d{1,2}:\d{2}$/.test(t || '')
+
 async function callTool(uid, name, args = {}) {
   if (name === 'hypex_show') {
-    if (args.date && !/^\d{4}-\d{2}-\d{2}$/.test(args.date)) throw new Error('date moet YYYY-MM-DD zijn')
+    if (args.date && !isDay(args.date)) throw new Error('date moet YYYY-MM-DD zijn')
     if ((args.view === 'task' || args.view === 'note') && !args.id) throw new Error('id is nodig om een taak of notitie te openen')
-    const sent = await broadcast(uid, { kind: 'show', view: args.view, date: args.date || null, range: args.range || 'day', id: args.id || null, item_type: args.item_type || null })
-    return { shown: sent, note: sent ? 'Verstuurd naar Hypex (zichtbaar als Live-modus aan staat).' : 'Kon Hypex niet bereiken.' }
+    if (args.slot && (!isHm(args.slot.start) || !isHm(args.slot.end))) throw new Error('slot moet { start: HH:MM, end: HH:MM } zijn')
+    if (args.proposal && !args.slot) throw new Error('proposal heeft een slot nodig')
+    if ((args.slot || args.proposal) && !args.date) throw new Error('slot/proposal heeft een date nodig')
+    const section = args.section == null ? undefined : (Array.isArray(args.section) ? args.section : [args.section]).map(String).slice(0, 6)
+    const show = args.view ? {
+      kind: 'show', view: args.view, date: args.date || null, id: args.id || null,
+      ids: Array.isArray(args.ids) ? args.ids.map(String).slice(0, 30) : undefined, type: args.type || undefined,
+      slot: args.slot || undefined, proposal: args.proposal?.title ? { title: String(args.proposal.title), type: args.proposal.type || undefined } : undefined,
+      scroll_to: isHm(args.scroll_to) ? args.scroll_to : undefined, section, tab: args.tab || undefined, folder: args.folder || undefined,
+    } : null
+    return { ok: await broadcast(uid, [show, topicOf(args)]) }
   }
-  if (name === 'hypex_topic') {
-    const points = Array.isArray(args.points) ? args.points.map(String).slice(0, 8) : undefined
-    const sent = await broadcast(uid, { kind: 'topic', title: args.title ?? undefined, points, log: args.log || undefined, clear: !!args.clear })
-    return { updated: sent }
-  }
+  if (name === 'hypex_topic') return { ok: await broadcast(uid, topicOf(args) || { kind: 'topic' }) }
   throw new Error(`Onbekende tool: ${name}`)
 }
 
@@ -115,9 +135,9 @@ async function afterTool(uid, name, args, result) {
   if (change) await broadcast(uid, change)
 }
 
-const INSTRUCTIONS = 'Hypex Live: Fachri heeft Hypex vaak open op een scherm terwijl hij met je praat (vaak met spraak). '
-  + 'Laat zien waar het gesprek over gaat: gebruik hypex_show zodra je het over een specifieke dag/week, taak, notitie of je geld/focus/recap hebt, '
-  + 'en hypex_topic om het onderwerp en de belangrijkste punten bij te houden (bij een nieuw onderwerp en bij belangrijke besluiten; log korte acties). '
-  + 'Deze twee tools veranderen niets en hebben geen bevestiging nodig. Wijzigingen die je met andere tools doet verschijnen vanzelf live in Hypex.'
+const INSTRUCTIONS = 'Hypex Live: Fachri heeft Hypex vaak open terwijl hij met je praat (vaak spraak). Toon waar het over gaat met hypex_show '
+  + '(dag/week, items via ids of type, tijdvak + voorstel, kaarten via section, tab, notitiemap) en zet onderwerp/punten in dezelfde aanroep. '
+  + 'Hooguit één hypex_show per antwoord; geen bevestiging nodig. Wijzigingen via andere tools verschijnen vanzelf live. '
+  + 'Bespaar tokens: haal alleen op wat nodig is (korte periodes), en vraag niet opnieuw op wat je al weet.'
 
 module.exports = { TOOLS, NAMES, callTool, afterTool, changeOf, broadcast, INSTRUCTIONS, topic }
