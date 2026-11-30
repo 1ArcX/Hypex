@@ -5,6 +5,8 @@ import { DeadlineList, HoursCard, MoneyCard, PlannedCard, StudyCard } from '../c
 import { Card, CardHeader, KpiTile, FilterTabs } from '../components/ui'
 import { routineStats } from '../../utils/recurrence'
 import { addDays, fmtDur, todayISO } from '../../focus/lib/format'
+// @ts-ignore JS-module
+import { useLiveStore } from '../../live/liveStore'
 import { recapKey, useRecapStore } from '../store/recapStore'
 import { SCORES, goalProgress, recapStreak, bestStreak } from '../lib/recapStats'
 import type { Activity } from '../hooks/useActivity'
@@ -38,6 +40,21 @@ export default function TodayView({ tasks, activity, userId, isAdmin }: { tasks:
   const [editing, setEditing] = useState(!existing)
   const [draft, setDraft] = useState<RecapInput>(() => toDraft(existing, target))
   const [saving, setSaving] = useState(false)
+
+  // Hypex Live: Claude vult de recap in (save_recap) → nieuwe waarden meteen tonen en de velden kort oplichten.
+  // Alleen als het seintje net binnenkwam, zodat je eigen typwerk niet zomaar wordt overschreven.
+  const flash = useLiveStore((s: any) => s.flash)
+  const liveFresh = !!flash && flash.area === 'recap' && Date.now() - flash.at < 12000
+  const hot = liveFresh ? new Set<string>(flash.keys) : undefined
+  useEffect(() => {
+    if (!liveFresh || !existing || saving) return
+    setDraft(toDraft(existing, target))
+    setEditing(false)
+  }, [existing?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Claude vulde een andere dag in (bv. na middernacht nog de recap van gisteren) → naar die dag
+  useEffect(() => {
+    if (liveFresh && flash.kind === 'day' && flash.date && flash.date !== target && (flash.date === today || flash.date === yesterday)) setTarget(flash.date)
+  }, [flash?.at]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setDraft(toDraft(byKey[recapKey('day', target)], target)); setEditing(!byKey[recapKey('day', target)]) }, [target]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -86,9 +103,9 @@ export default function TodayView({ tasks, activity, userId, isAdmin }: { tasks:
   return (
     <div className="rc-cols">
       <div className="rc-col">
-        {yesterdayMissing && (
+        {(yesterdayMissing || target !== today) && (
           <FilterTabs variant="segmented" label="Welke dag" value={target} onChange={(v: string) => setTarget(v)}
-            items={[{ value: today, label: 'Vandaag' }, { value: yesterday, label: 'Gisteren (nog open)' }]} style={{ alignSelf: 'flex-start' }} />
+            items={[{ value: today, label: 'Vandaag' }, { value: yesterday, label: yesterdayMissing ? 'Gisteren (nog open)' : 'Gisteren' }]} style={{ alignSelf: 'flex-start' }} />
         )}
 
         {goalSource?.note_next?.trim() && (
@@ -126,9 +143,9 @@ export default function TodayView({ tasks, activity, userId, isAdmin }: { tasks:
 
           {!editing && existing ? (
             <>
-              <ScoreChips recap={existing} />
+              <ScoreChips recap={existing} hot={hot} />
               <div style={{ height: 12 }} />
-              <RecapRead recap={existing} labels={DAY_LABELS} />
+              <RecapRead recap={existing} labels={DAY_LABELS} hot={hot} />
             </>
           ) : (
             <>

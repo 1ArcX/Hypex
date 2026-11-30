@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pencil, Trash2, Landmark } from 'lucide-react'
+// @ts-ignore JS-module
+import { useLiveStore, isFlashed } from '../../live/liveStore'
 import { useGeldStore } from '../store/geldStore'
 import { setExpenseCategory } from '../lib/quickCategory'
 import { INCOME_CATEGORIES } from '../lib/categories'
@@ -14,6 +16,12 @@ export function TransactionRow({ exp, allCategories, onEdit, onDelete }: {
   onDelete: (id: string) => void
 }) {
   const bankTxs = useGeldStore(s => s.bankByExpense[exp.id])
+  // Hypex Live: Claude wijst deze uitgave aan
+  const hot = useLiveStore((s: any) => isFlashed(s.flash, 'geld', exp.id))
+  const rowRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (hot && rowRef.current && document.querySelector('.hl-item') === rowRef.current) rowRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [hot])
   const [open, setOpen] = useState(false)
   const [catOpen, setCatOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -29,9 +37,10 @@ export function TransactionRow({ exp, allCategories, onEdit, onDelete }: {
   const color = isInc ? '#34D399' : ((cat as CategoryConfig).color || '#94A3B8')
 
   return (
-    <div className={`rounded-2xl border backdrop-blur-lg ${
+    <div ref={rowRef}
+      className={`rounded-2xl border backdrop-blur-lg ${
       isInc ? 'bg-emerald-400/[0.06] border-emerald-400/15' : 'bg-white/[0.04] border-white/[0.07]'
-    }`}>
+    }${hot ? ' hl-item' : ''}`}>
     <div className="flex items-center gap-3 px-3.5 py-2.5">
       {/* Tik op het icoontje = categorie direct wijzigen */}
       <button type="button" onClick={() => setCatOpen(o => !o)} aria-label={`Categorie wijzigen (nu: ${cat.label})`} title="Categorie wijzigen"

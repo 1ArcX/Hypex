@@ -32,4 +32,12 @@ export const useLiveStore = create((set, get) => ({
     setTimeout(() => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })), 5500)
   },
   setShow: (show) => set({ show: { ...show, at: Date.now() } }),
+  // Kort oplichten van losse onderdelen: { area: 'taken'|'recap'|'note'|'geld', keys: [...], at }
+  flash: null,
+  setFlash: (area, keys, extra = {}) => set({ flash: { ...extra, area, keys: (keys || []).map(k => (typeof k === 'number' ? k : String(k))), at: Date.now() } }),
 }))
+
+const FLASH_MS = 12000
+/** Hoort `key` bij het laatste oplicht-seintje van dit deel? (gebruik in een selector: useLiveStore(s => isFlashed(s.flash, 'taken', id))) */
+export const isFlashed = (flash, area, key) =>
+  !!flash && flash.area === area && Date.now() - flash.at < FLASH_MS && flash.keys.includes(key)

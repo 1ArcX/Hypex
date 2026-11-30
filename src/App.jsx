@@ -641,8 +641,21 @@ export default function App() {
       if (t) setDetailTask(t)
     } else if (view === 'note' && p.id) {
       setNoteJump(p.id); handleSetActivePage('notities')
-    } else if (['dashboard', 'taken', 'focus', 'recap', 'notities'].includes(view) || (view === 'geld' && isAdmin)) {
+      // Regels/checklistpunten oplichten in de editor (NoteEditor)
+      if (p.lines?.length) useLiveStore.getState().setFlash('note', p.lines, { id: p.id })
+    } else if (view === 'geld' && isAdmin) {
+      // GeldPage regelt zelf tab, envelop en uitgaven-van-een-dag (geen tekst-zoektocht nodig)
+      useLiveStore.getState().setShow({ view: 'geld', tab: p.tab || null, category: p.category || null, date: p.date || null, ids: p.ids || [] })
+      if (p.ids?.length) useLiveStore.getState().setFlash('geld', p.ids)
+      handleSetActivePage('geld')
+      if (p.section?.length) spotlight(p.section)
+      return
+    } else if (['dashboard', 'taken', 'focus', 'recap', 'notities'].includes(view)) {
       if (view === 'notities' && p.folder) useLiveStore.getState().setShow({ view: 'notities', folder: p.folder })
+      if (view === 'taken') {
+        const ids = [...(p.ids || []), ...(p.id ? [p.id] : [])].map(x => String(x).replace(/^task:/, ''))
+        if (ids.length) useLiveStore.getState().setFlash('taken', ids)
+      }
       handleSetActivePage(view)
     }
     // Daarna: tab aanklikken en/of kaarten oplichten (wacht zelf tot de pagina er is)
@@ -660,11 +673,32 @@ export default function App() {
       else if (area === 'geld') import('./geld/store/geldStore').then(m => m.useGeldStore.getState().refresh()).catch(() => {})
     },
     onShow: showLive,
-    // Live-modus: nieuw/gewijzigd item met een datum → die dag in de agenda, item opgelicht
+    // Live-modus: laat zien wat Claude net veranderde
     onChangeShow: (c) => {
-      if (c.action === 'deleted' || !c.item?.date || !['tasks', 'events', 'feeds'].includes(c.area)) return
-      const id = c.item.id && c.item.feed ? `feed:${c.item.id}` : c.item.id
-      showLive({ view: 'agenda', date: c.item.date, id, item_type: c.area === 'tasks' ? 'task' : 'event' })
+      const it = c.item || {}
+      // Notitie aangepast → die notitie open, gewijzigde regels oplichten
+      if (c.area === 'notes' && it.id && c.action !== 'deleted') {
+        showLive({ view: 'note', id: it.id, lines: it.lines })
+        return
+      }
+      // Recap ingevuld → Recap-tab, velden vullen zich live (TodayView/WeekView) en lichten op
+      if (c.area === 'recap') {
+        const kind = it.kind === 'week' ? 'week' : 'day'
+        // Velden lichten op in de recap zelf (TodayView/WeekView); die springt ook naar de ingevulde dag
+        useLiveStore.getState().setFlash('recap', it.fields || [], { date: it.date || null, kind })
+        showLive({ view: 'recap', tab: kind === 'week' ? 'Week' : 'Vandaag' })
+        return
+      }
+      // Uitgave toegevoegd/aangepast → uitgaven van die dag, uitgave opgelicht
+      if (c.area === 'geld' && isAdmin && it.id && ['created', 'updated'].includes(c.action)) {
+        showLive({ view: 'geld', date: it.date || todayISO(), ids: [it.id] })
+        return
+      }
+      // Agenda: alleen bij nieuw of verplaatst. Afvinken (routine schuift door naar morgen) of verwijderen
+      // laat het scherm staan waar het was.
+      if (!['created', 'updated'].includes(c.action) || !it.date || !['tasks', 'events', 'feeds'].includes(c.area)) return
+      const id = it.id && it.feed ? `feed:${it.id}` : it.id
+      showLive({ view: 'agenda', date: it.date, id, item_type: c.area === 'tasks' ? 'task' : 'event' })
     },
   })
 

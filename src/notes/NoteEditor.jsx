@@ -4,6 +4,7 @@ import { PlanPopover, PlannedStrip } from './PlanNote'
 import { parse, serialize } from './noteFormat'
 import { removeRange, splitAt, backspaceAtStart, deleteAtEnd, insertText, applyShortcut, setLineType } from './docModel'
 import { longDate, Menu, FloatBar, NxPortal } from './parts'
+import { useLiveStore } from '../live/liveStore'
 import { openExternalUrl } from '../utils/openExternal'
 
 // Editor in Apple Notes-stijl: één bewerkbaar document (contentEditable), zodat selecteren met de muis,
@@ -220,6 +221,30 @@ export default function NoteEditor({
     }
     pushHist(lines, caret || { line: 0, off: 0 }, false)
   }, [note.title, note.content]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Hypex Live: Claude wijst regels aan of past ze aan → die regels kort oplichten (tekst of regelnummer onder de titel).
+  // Na de tekst-update hierboven, want render() bouwt de regels opnieuw op. Alleen een class, de inhoud blijft gelijk.
+  const flash = useLiveStore(s => s.flash)
+  useEffect(() => {
+    if (!flash || flash.area !== 'note' || flash.id !== note.id || Date.now() - flash.at > 12000) return
+    const t = setTimeout(() => {
+      const root = rootRef.current
+      if (!root) return
+      const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim()
+      const els = [...root.querySelectorAll(':scope > .nx-line')]
+      const hits = new Set()
+      for (const k of flash.keys) {
+        if (typeof k === 'number' || /^\d+$/.test(k)) { const el = els[Number(k)]; if (el) hits.add(el); continue }
+        const want = norm(k)
+        const el = els.slice(1).find(e => norm(e.textContent) === want) || els.slice(1).find(e => norm(e.textContent).includes(want))
+        if (el) hits.add(el)
+      }
+      hits.forEach(el => el.classList.add('hl-item'))
+      ;[...hits][0]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      setTimeout(() => hits.forEach(el => el.classList.remove('hl-item')), 7500)
+    }, 150)
+    return () => clearTimeout(t)
+  }, [flash?.at, note.content]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Huidige regel bijhouden (voor de werkbalk)
   useEffect(() => {

@@ -791,16 +791,13 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
     gridDaysRef.current = days
     const tgt = drag ? dropTarget(drag.item, drag) : null
 
-    const liveIdx = liveDay ? days.findIndex(d => toDateStr(d) === liveDay.ds) : -1
+    // LIVE-scan over de meegegeven dag én elke dag met een opgelicht item (bv. rijles za + zo).
+    // De kolommen met treffers worden tijdens het tekenen verzameld; de scan staat daarom onderaan.
+    const liveCols = new Set()
+    if (liveDay) { const i = days.findIndex(d => toDateStr(d) === liveDay.ds); if (i >= 0) liveCols.add(i) }
 
     return (
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0, position: 'relative' }}>
-        {liveIdx >= 0 && (
-          <div key={liveDay.at} className="hl-day" aria-hidden="true"
-            style={{ left: `calc(${TIME_COL}px + (100% - ${TIME_COL}px) * ${liveIdx} / ${N})`, width: `calc((100% - ${TIME_COL}px) / ${N})` }}>
-            <span className="hl-day-label">LIVE</span>
-          </div>
-        )}
 
         {/* Day header row */}
         {!hideHeader && (
@@ -1149,6 +1146,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                     const leftStyle = `calc(${TIME_COL}px + (100% - ${TIME_COL}px) * ${leftFrac})`
                     const widthStyle = `calc((100% - ${TIME_COL}px) * ${subFrac} - 4px)`
                     const isLive = liveMatch(item)
+                    if (isLive && liveDay) liveCols.add(di)
                     const isHL = (highlightKey && getItemHighlightKey(item) === highlightKey) || isLive
                     const hlStyle = isLive ? { outline: '2px solid #3fd0ff', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(63,208,255,0.18), 0 0 20px rgba(63,208,255,0.35)', zIndex: 20, opacity: 1 } : isHL ? { outline: '2px solid rgba(255,255,255,0.9)', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(255,255,255,0.18), 0 0 18px rgba(255,255,255,0.25)', zIndex: 20, opacity: 1 } : {}
 
@@ -1369,6 +1367,12 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
             )}
           </div>
         </div>
+        {liveDay && [...liveCols].map(i => (
+          <div key={`${liveDay.at}-${i}`} className="hl-day" aria-hidden="true"
+            style={{ left: `calc(${TIME_COL}px + (100% - ${TIME_COL}px) * ${i} / ${N})`, width: `calc((100% - ${TIME_COL}px) / ${N})` }}>
+            <span className="hl-day-label">LIVE</span>
+          </div>
+        ))}
       </div>
     )
   }

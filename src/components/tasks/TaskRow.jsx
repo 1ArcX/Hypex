@@ -1,10 +1,11 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Flag, Flame, Repeat, GripVertical, Trash2 } from 'lucide-react'
 import { Pill, CheckButton } from '../ui'
 import { taskCategory, categoryColor } from '../../utils/category'
 import { shortDate, isMultiDay, spanLabel, taskOnDay } from '../../utils/taskStatus'
 import { recurrenceLabel } from '../../utils/recurrence'
 import { NoteProgress } from '../../utils/linkedNotes'
+import { useLiveStore, isFlashed } from '../../live/liveStore'
 
 // Compacte taakrij (Hypex v2, mockup paneel 3): Wat? — Wanneer? — Status? — Actie?
 //   [grip] ● Titel                         [pill] [⚑] [🗑] [☐]
@@ -34,14 +35,21 @@ export default function TaskRow({
     task.due_date && task.due_date !== task.date ? `deadline ${shortDate(task.due_date, today)}` : null,
   ].filter(Boolean).join(' · ')
   const sub = subtitle ?? defaultSub
+  // Hypex Live: Claude wijst deze taak aan → kort oplichten, eerste in beeld scrollen
+  const hot = useLiveStore(s => isFlashed(s.flash, 'taken', task.id))
+  const rowRef = useRef(null)
+  useEffect(() => {
+    if (hot && rowRef.current && document.querySelector('.task-row.hl-item') === rowRef.current) rowRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [hot])
 
   return (
     <div
       {...dragProps}
+      ref={rowRef}
       role="button" tabIndex={0}
       onClick={() => onOpen?.(task)}
       onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen?.(task) } }}
-      className={['task-row', urgent && !done ? 'task-row--urgent' : '', late ? 'task-row--late' : '', className].filter(Boolean).join(' ')}
+      className={['task-row', urgent && !done ? 'task-row--urgent' : '', late ? 'task-row--late' : '', hot ? 'hl-item' : '', className].filter(Boolean).join(' ')}
       style={{ opacity: done ? 0.55 : preview ? 0.85 : 1, ...style }}
     >
       {grip && <GripVertical size={13} aria-hidden="true" style={{ color: 'var(--c-text-3)', opacity: 0.5, flexShrink: 0, cursor: 'grab' }} />}
