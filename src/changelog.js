@@ -8,11 +8,11 @@ export const RELEASES = [
   {
     id: 61,
     date: '2026-11-30',
-    title: 'Jarvis spraak direct in Hypex Live',
+    title: 'Jarvis Live: realtime bellen in Hypex',
     items: [
-      { area: 'app', text: "In Hypex Live (Ctrl + J op pc, of via de nieuwe Jarvis-knop linksboven op mobiel) praat je nu direct met Jarvis en praat hij terug met een natuurlijke Nederlandse stem — zonder losse app ernaast." },
-      { area: 'app', text: "Praat je vanaf je telefoon tegen Jarvis, dan springt je pc-monitor live mee (inclusief status, antwoord, onderwerp, punten en oplichtende items). Met Alt + J of de knop start of onderbreek je hem direct." },
-      { area: 'app', text: "Handsfree-modus luistert na elk antwoord vanzelf weer mee. Je schakelt makkelijk tussen Flash (snel & zuinig) en Pro (slimst), met een veilige maandlimiet op $8,50 binnen je gratis Google AI Pro credits." },
+      { area: 'app', text: "In Hypex Live (Ctrl + J op pc, of via de nieuwe Jarvis-knop linksboven op mobiel) kun je nu rechtstreeks bellen met Jarvis via de realtime Gemini Live API — direct antwoord (<1s) en je kunt er gewoon doorheen praten." },
+      { area: 'app', text: "Bij het starten laadt Jarvis meteen een actuele snapshot van je week, open taken en maandbudget in. Vragen daarover beantwoordt hij direct terwijl je pc-monitor live meespringt (inclusief oplichtende items en voorstel-blokken)." },
+      { area: 'app', text: "De HUD toont de gesprekstijd, live kosten van het gesprek en je maandteller met een veilige automatische stop bij $8,50 binnen je gratis Google AI Pro credits." },
     ],
   },
   {

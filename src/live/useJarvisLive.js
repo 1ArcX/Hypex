@@ -1,0 +1,535 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { supabase } from '../supabaseClient'
+import { useLiveStore } from './liveStore'
+
+// Echte Gemini Live API (BidiGenerateContentConstrained WebSocket) direct vanuit Hypex:
+//  - Haalt een eenmalig ephemeral token + Hypex snapshot op via /.netlify/functions/jarvis (mode: 'live_session')
+//  - Streamt microfoon-audio live als 16kHz Int16 PCM over WebSocket
+//  - Speelt binnenkomende 24kHz Int16 PCM direct gapless af (geen losse TTS-wachttijd, <1s reactie!)
+//  - Direct onderbreken (barge-in) zodra je door Jarvis heen praat
+//  - Voert Hypex-tools + hypex_show uit via /.netlify/functions/jarvis (mode: 'tool') → pc-monitor springt live mee
+//  - Live gesprekstimer + exacte realtime kostenmeter (met veilige stop bij $8,50/maand)
+
+const SPEND_PREFIX = 'hypex_jarvis_spend_'
+const MONTHLY_CAP_USD = 8.50
+const IDLE_HANGUP_MS = 4 * 60 * 1000 // na 4 min zonder activiteit automatisch ophangen
+
+const monthKey = () => SPEND_PREFIX + new Date().toISOString().slice(0, 7)
+const readSpend = () => { try { return Number(localStorage.getItem(monthKey()) || 0) || 0 } catch { return 0 } }
+const addSpend = (usd) => {
+  const next = Math.round((readSpend() + (Number(usd) || 0)) * 1e6) / 1e6
+  try { localStorage.setItem(monthKey(), String(next)) } catch {}
+  return next
+}
+
+function downsampleToInt16(float32, inputRate, targetRate = 16000) {
+  if (inputRate === targetRate) {
+    const out = new Int16Array(float32.length)
+    for (let i = 0; i < float32.length; i++) {
+      const s = Math.max(-1, Math.min(1, float32[i]))
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff
+    }
+    return out
+  }
+  const ratio = inputRate / targetRate
+  const len = Math.max(1, Math.floor(float32.length / ratio))
+  const out = new Int16Array(len)
+  for (let i = 0; i < len; i++) {
+    const idx = i * ratio
+    const lo = Math.floor(idx)
+    const hi = Math.min(float32.length - 1, lo + 1)
+    const frac = idx - lo
+    const s = Math.max(-1, Math.min(1, float32[lo] * (1 - frac) + float32[hi] * frac))
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff
+  }
+  return out
+}
+
+function int16ToBase64(int16) {
+  const bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength)
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk))
+  }
+  return btoa(bin)
+}
+
+function base64ToInt16(b64) {
+  const bin = atob(b64)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return new Int16Array(bytes.buffer)
+}
+
+// Bereken kosten uit Gemini Live usageMetadata (audio vs tekst tokens)
+function costFromLiveUsage(meta) {
+  if (!meta) return 0
+  let inAudio = 0, inText = 0, outAudio = 0, outText = 0
+  const pDetails = meta.promptTokensDetails || []
+  const rDetails = meta.responseTokensDetails || meta.candidatesTokensDetails || []
+  if (pDetails.length) {
+    for (const d of pDetails) {
+      if (d.modality === 'AUDIO') inAudio += Number(d.tokenCount || 0)
+      else inText += Number(d.tokenCount || 0)
+    }
+  } else {
+    inAudio = Number(meta.promptTokenCount || 0)
+  }
+  if (rDetails.length) {
+    for (const d of rDetails) {
+      if (d.modality === 'AUDIO') outAudio += Number(d.tokenCount || 0)
+      else outText += Number(d.tokenCount || 0)
+    }
+  } else {
+    outAudio = Number(meta.responseTokenCount || meta.candidatesTokenCount || 0)
+  }
+  outText += Number(meta.thoughtsTokenCount || 0)
+  return (inAudio / 1e6) * 3.0 + (inText / 1e6) * 0.5 + (outAudio / 1e6) * 12.0 + (outText / 1e6) * 3.0
+}
+
+export function useJarvisLive({ activePage } = {}) {
+  const [phase, setPhase] = useState('idle') // idle | connecting | listening | thinking | speaking
+  const [connected, setConnected] = useState(false)
+  const [micMuted, setMicMuted] = useState(false)
+  const [speakerMuted, setSpeakerMuted] = useState(false)
+  const [level, setLevel] = useState(0)
+  const [callSeconds, setCallSeconds] = useState(0)
+  const [sessionSpend, setSessionSpend] = useState(0)
+  const [monthSpend, setMonthSpend] = useState(readSpend)
+  const [capBypassed, setCapBypassed] = useState(false)
+  const [liveReply, setLiveReply] = useState('')
+  const [liveTools, setLiveTools] = useState([])
+  const [modelName, setModelName] = useState('')
+  const [error, setError] = useState('')
+
+  const micMutedRef = useRef(micMuted); micMutedRef.current = micMuted
+  const speakerMutedRef = useRef(speakerMuted); speakerMutedRef.current = speakerMuted
+  const activePageRef = useRef(activePage); activePageRef.current = activePage
+  const capBypassedRef = useRef(capBypassed); capBypassedRef.current = capBypassed
+
+  const wsRef = useRef(null)
+  const streamRef = useRef(null)
+  const captureCtxRef = useRef(null)
+  const processorRef = useRef(null)
+  const playCtxRef = useRef(null)
+  const nextPlayAtRef = useRef(0)
+  const activeSourcesRef = useRef(new Set())
+  const timerRef = useRef(null)
+  const idleTimerRef = useRef(null)
+  const turnTextRef = useRef('')
+  const turnToolsRef = useRef([])
+  const prevCostRef = useRef(0)
+  const unmountedRef = useRef(false)
+
+  const callBackend = async (payload) => {
+    const { data } = await supabase.auth.getSession()
+    const token = data?.session?.access_token
+    if (!token) throw new Error('Niet ingelogd')
+    const r = await fetch('/.netlify/functions/jarvis', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    })
+    const json = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(json.error || `Serverfout (${r.status})`)
+    return json
+  }
+
+  const flushPlayback = useCallback(() => {
+    for (const s of activeSourcesRef.current) {
+      try { s.onended = null; s.stop(); s.disconnect() } catch {}
+    }
+    activeSourcesRef.current.clear()
+    nextPlayAtRef.current = 0
+  }, [])
+
+  const hangUp = useCallback((silent = false) => {
+    clearInterval(timerRef.current); timerRef.current = null
+    clearTimeout(idleTimerRef.current); idleTimerRef.current = null
+    if (processorRef.current) {
+      try { processorRef.current.disconnect() } catch {}
+      processorRef.current = null
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop())
+      streamRef.current = null
+    }
+    if (captureCtxRef.current && captureCtxRef.current.state !== 'closed') {
+      captureCtxRef.current.close().catch(() => {})
+      captureCtxRef.current = null
+    }
+    flushPlayback()
+    if (wsRef.current) {
+      try { wsRef.current.onclose = null; wsRef.current.onerror = null; wsRef.current.close() } catch {}
+      wsRef.current = null
+    }
+    setConnected(false)
+    setPhase('idle')
+    setLevel(0)
+    useLiveStore.getState().setJarvis({ phase: 'idle' })
+    if (!silent) {
+      callBackend({ mode: 'live_status', phase: 'idle' }).catch(() => {})
+    }
+  }, [flushPlayback])
+
+  const resetIdleWatch = useCallback(() => {
+    clearTimeout(idleTimerRef.current)
+    idleTimerRef.current = setTimeout(() => {
+      setError('Gesprek automatisch gepauzeerd na 4 min stilte (bespaart credits).')
+      hangUp()
+    }, IDLE_HANGUP_MS)
+  }, [hangUp])
+
+  // Speel een binnenkomend 24kHz Int16 PCM chunk direct gapless af
+  const enqueuePcm24k = useCallback((b64) => {
+    if (speakerMutedRef.current) return
+    const ctx = playCtxRef.current
+    if (!ctx || ctx.state === 'closed') return
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+
+    const pcm = base64ToInt16(b64)
+    if (!pcm.length) return
+    const f32 = new Float32Array(pcm.length)
+    let sum = 0
+    for (let i = 0; i < pcm.length; i++) {
+      const v = pcm[i] / 32768
+      f32[i] = v
+      sum += v * v
+    }
+    setLevel(Math.min(1, Math.sqrt(sum / pcm.length) * 4.5))
+
+    const buf = ctx.createBuffer(1, f32.length, 24000)
+    buf.getChannelData(0).set(f32)
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    src.connect(ctx.destination)
+
+    const now = ctx.currentTime
+    const startAt = Math.max(now + 0.015, nextPlayAtRef.current)
+    nextPlayAtRef.current = startAt + buf.duration
+    activeSourcesRef.current.add(src)
+    setPhase('speaking')
+
+    src.onended = () => {
+      activeSourcesRef.current.delete(src)
+      if (activeSourcesRef.current.size === 0 && wsRef.current?.readyState === WebSocket.OPEN) {
+        setLevel(0)
+        setPhase(p => (p === 'speaking' ? 'listening' : p))
+      }
+    }
+    src.start(startAt)
+  }, [])
+
+  // Start microfoon-streaming (16kHz Int16 PCM chunks elke ~100ms)
+  const startMicStream = useCallback((stream) => {
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    const ctx = new Ctx()
+    captureCtxRef.current = ctx
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+
+    const source = ctx.createMediaStreamSource(stream)
+    const processor = ctx.createScriptProcessor(4096, 1, 1)
+    processorRef.current = processor
+
+    // Demper op 0 zodat we onszelf niet terughoren via de speaker
+    const zeroGain = ctx.createGain()
+    zeroGain.gain.value = 0
+
+    let pcmQueue = []
+    let pcmSamples = 0
+    const TARGET_CHUNK = 1600 // 100ms bij 16kHz
+
+    processor.onaudioprocess = (ev) => {
+      const ws = wsRef.current
+      if (!ws || ws.readyState !== WebSocket.OPEN || micMutedRef.current) return
+      const input = ev.inputBuffer.getChannelData(0)
+
+      // RMS voor pulserende orb als Jarvis zelf niet praat
+      if (activeSourcesRef.current.size === 0) {
+        let sum = 0
+        for (let i = 0; i < input.length; i += 4) sum += input[i] * input[i]
+        const rms = Math.sqrt(sum / (input.length / 4))
+        setLevel(Math.min(1, rms * 6))
+        if (rms > 0.025) resetIdleWatch()
+      }
+
+      const down = downsampleToInt16(input, ctx.sampleRate, 16000)
+      pcmQueue.push(down)
+      pcmSamples += down.length
+
+      if (pcmSamples >= TARGET_CHUNK) {
+        const merged = new Int16Array(pcmSamples)
+        let offset = 0
+        for (const q of pcmQueue) { merged.set(q, offset); offset += q.length }
+        pcmQueue = []
+        pcmSamples = 0
+        try {
+          ws.send(JSON.stringify({
+            realtimeInput: {
+              audio: { mimeType: 'audio/pcm;rate=16000', data: int16ToBase64(merged) },
+            },
+          }))
+        } catch {}
+      }
+    }
+
+    source.connect(processor)
+    processor.connect(zeroGain)
+    zeroGain.connect(ctx.destination)
+  }, [resetIdleWatch])
+
+  const startCall = useCallback(async () => {
+    setError('')
+    const spent = readSpend()
+    if (spent >= MONTHLY_CAP_USD && !capBypassedRef.current) {
+      setError(`Maandlimiet bereikt ($${spent.toFixed(2)} / $${MONTHLY_CAP_USD.toFixed(2)}) — zo blijf je binnen je gratis $10-credits.`)
+      return
+    }
+
+    // 1. Ontgrendel speaker-AudioContext DIRECT synchroon binnen de gebruikers-tik (vereist op iOS Safari!)
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext
+      if (!playCtxRef.current || playCtxRef.current.state === 'closed') playCtxRef.current = new Ctx()
+      if (playCtxRef.current.state === 'suspended') playCtxRef.current.resume().catch(() => {})
+      const s = playCtxRef.current.createBufferSource()
+      s.buffer = playCtxRef.current.createBuffer(1, 1, 24000)
+      s.connect(playCtxRef.current.destination)
+      s.start(0)
+    } catch {}
+
+    setPhase('connecting')
+    setCallSeconds(0)
+    setSessionSpend(0)
+    prevCostRef.current = 0
+    turnTextRef.current = ''
+    turnToolsRef.current = []
+
+    // 2. Microfoon + Live sessie (ephemeral token + Hypex snapshot) parallel ophalen
+    let stream, session
+    try {
+      ;[stream, session] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+        }),
+        callBackend({ mode: 'live_session', activeTab: activePageRef.current }),
+      ])
+    } catch (e) {
+      setError(e?.name === 'NotAllowedError' ? 'Geen microfoontoegang. Sta de microfoon toe in je browser.' : (e.message || 'Kon niet verbinden met Jarvis Live'))
+      setPhase('idle')
+      return
+    }
+    if (unmountedRef.current) { stream.getTracks().forEach(t => t.stop()); return }
+    streamRef.current = stream
+    setModelName(session.modelName || '')
+
+    // 3. Open directe WebSocket naar Gemini Live API (met tijdelijk ephemeral token)
+    const ws = new WebSocket(session.wsUrl)
+    wsRef.current = ws
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({
+        setup: {
+          model: session.model,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: session.voice || 'Charon' },
+              },
+            },
+          },
+          systemInstruction: { parts: [{ text: session.systemPrompt }] },
+          tools: [{ functionDeclarations: session.tools }],
+          outputAudioTranscription: {},
+        },
+      }))
+    }
+
+    ws.onmessage = async (event) => {
+      let raw = event.data
+      if (raw instanceof Blob) raw = await raw.text()
+      let msg
+      try { msg = JSON.parse(raw) } catch { return }
+
+      if (msg.setupComplete) {
+        setConnected(true)
+        setPhase('listening')
+        startMicStream(stream)
+        resetIdleWatch()
+        const startedAt = Date.now()
+        timerRef.current = setInterval(() => setCallSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000)
+        return
+      }
+
+      // Live kosten bijhouden (cumulatief of per beurt vanuit Gemini Live)
+      if (msg.usageMetadata) {
+        const cur = costFromLiveUsage(msg.usageMetadata)
+        if (cur > 0) {
+          const delta = cur >= prevCostRef.current ? cur - prevCostRef.current : cur
+          prevCostRef.current = cur
+          if (delta > 0) {
+            setSessionSpend(s => Math.round((s + delta) * 1e6) / 1e6)
+            const nextMonth = addSpend(delta)
+            setMonthSpend(nextMonth)
+            if (nextMonth >= MONTHLY_CAP_USD && !capBypassedRef.current) {
+              setError(`Maandlimiet bereikt ($${nextMonth.toFixed(2)} / $${MONTHLY_CAP_USD.toFixed(2)}).`)
+              hangUp()
+              return
+            }
+          }
+        }
+      }
+
+      // Tool-aanroepen uitvoeren via Netlify → Hypex MCP + Realtime broadcast naar pc-monitor
+      if (msg.toolCall?.functionCalls?.length) {
+        resetIdleWatch()
+        setPhase('thinking')
+        const calls = msg.toolCall.functionCalls
+        turnToolsRef.current = [...new Set([...turnToolsRef.current, ...calls.map(c => c.name)])]
+        setLiveTools(turnToolsRef.current)
+        try {
+          const res = await callBackend({ mode: 'tool', calls })
+          if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              toolResponse: {
+                functionResponses: (res.responses || []).map(r => ({
+                  id: r.id,
+                  name: r.name,
+                  response: r.response,
+                })),
+              },
+            }))
+          }
+        } catch (e) {
+          if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              toolResponse: {
+                functionResponses: calls.map(c => ({ id: c.id, name: c.name, response: { error: e.message || 'Tool-fout' } })),
+              },
+            }))
+          }
+        }
+        return
+      }
+
+      const sc = msg.serverContent
+      if (!sc) return
+
+      // Direct stoppen met praten als jij door Jarvis heen praat!
+      if (sc.interrupted) {
+        flushPlayback()
+        turnTextRef.current = ''
+        setPhase('listening')
+        return
+      }
+
+      // Live transcriptie van wat Jarvis zegt
+      if (sc.outputTranscription?.text) {
+        turnTextRef.current += sc.outputTranscription.text
+        setLiveReply(turnTextRef.current.trim())
+      }
+
+      // Binnenkomende 24kHz PCM audio direct afspelen
+      const parts = sc.modelTurn?.parts || []
+      for (const p of parts) {
+        if (p?.inlineData?.data && /audio\/pcm/i.test(p.inlineData.mimeType || 'audio/pcm')) {
+          resetIdleWatch()
+          enqueuePcm24k(p.inlineData.data)
+        }
+      }
+
+      if (sc.turnComplete) {
+        const finalText = turnTextRef.current.trim()
+        const finalTools = [...turnToolsRef.current]
+        if (finalText) {
+          useLiveStore.getState().bump()
+          useLiveStore.getState().setJarvis({ phase: 'idle', reply: finalText, tools: finalTools })
+          callBackend({ mode: 'live_status', phase: 'idle', reply: finalText, tools: finalTools }).catch(() => {})
+        }
+        turnTextRef.current = ''
+        turnToolsRef.current = []
+      }
+    }
+
+    ws.onerror = () => {
+      setError('WebSocket-verbinding met Gemini Live mislukt.')
+      hangUp()
+    }
+
+    ws.onclose = (ev) => {
+      if (wsRef.current !== ws) return
+      if (ev.code && ev.code !== 1000 && ev.code !== 1005) {
+        setError(`Live-gesprek verbroken (${ev.code}${ev.reason ? `: ${ev.reason}` : ''})`)
+      }
+      hangUp(true)
+    }
+  }, [enqueuePcm24k, flushPlayback, hangUp, resetIdleWatch, startMicStream])
+
+  const toggleCall = useCallback(() => {
+    if (connected || phase === 'connecting') hangUp()
+    else startCall()
+  }, [connected, hangUp, phase, startCall])
+
+  // Stuur tekstbericht midden in een lopend Live-gesprek (of via snelle REST-beurt als gesprek uit staat)
+  const sendText = useCallback(async (text) => {
+    const clean = String(text || '').trim()
+    if (!clean) return
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      resetIdleWatch()
+      flushPlayback()
+      turnTextRef.current = ''
+      turnToolsRef.current = []
+      setPhase('thinking')
+      wsRef.current.send(JSON.stringify({
+        clientContent: { turns: [{ role: 'user', parts: [{ text: clean }] }], turnComplete: true },
+      }))
+      return
+    }
+    // Niet aan het bellen → snelle enkele tekstbeurt zonder mic
+    setError('')
+    setPhase('thinking')
+    try {
+      const res = await callBackend({ mode: 'turn', text: clean, model: 'flash', activeTab: activePageRef.current, wantTts: false })
+      if (res?.usage?.costUsd) setMonthSpend(addSpend(res.usage.costUsd))
+      if (res.reply) {
+        setLiveReply(res.reply)
+        setLiveTools(res.toolsUsed || [])
+        useLiveStore.getState().bump()
+        useLiveStore.getState().setJarvis({ phase: 'idle', reply: res.reply, tools: res.toolsUsed || [] })
+      }
+    } catch (e) {
+      setError(e.message || 'Kon Jarvis niet bereiken')
+    } finally {
+      setPhase('idle')
+    }
+  }, [flushPlayback, resetIdleWatch])
+
+  const resetChat = useCallback(() => {
+    hangUp()
+    setLiveReply('')
+    setLiveTools([])
+    setSessionSpend(0)
+    setCallSeconds(0)
+    setError('')
+    useLiveStore.getState().setTopic({ clear: true })
+  }, [hangUp])
+
+  useEffect(() => {
+    unmountedRef.current = false
+    return () => {
+      unmountedRef.current = true
+      hangUp(true)
+      if (playCtxRef.current && playCtxRef.current.state !== 'closed') {
+        playCtxRef.current.close().catch(() => {})
+      }
+    }
+  }, [hangUp])
+
+  return {
+    phase, connected, micMuted, setMicMuted, speakerMuted, setSpeakerMuted,
+    level, callSeconds, sessionSpend, monthSpend, monthlyCap: MONTHLY_CAP_USD, capBypassed, setCapBypassed,
+    liveReply, liveTools, modelName, error,
+    toggleCall, hangUp, sendText, resetChat,
+  }
+}

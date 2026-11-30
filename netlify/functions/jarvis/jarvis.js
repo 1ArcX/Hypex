@@ -388,6 +388,155 @@ async function handleTurn(uid, body) {
   }
 }
 
+const LIVE_TOOL_NAMES = new Set([
+  'hypex_show', 'hypex_topic',
+  'get_today', 'list_agenda', 'create_event', 'update_event', 'delete_event', 'update_feed_event',
+  'list_tasks', 'create_task', 'update_task', 'complete_task', 'delete_task', 'close_day',
+  'list_notes', 'get_note', 'create_note', 'update_note',
+  'get_overview', 'list_expenses', 'add_expense', 'update_expense', 'get_bank_balances', 'list_bank_transactions',
+  'get_recap', 'get_study_overview', 'log_focus_session',
+])
+
+const LIVE_FUNCTION_DECLARATIONS = mcp.TOOLS
+  .filter(t => LIVE_TOOL_NAMES.has(t.name))
+  .map(t => {
+    const decl = { name: t.name, description: shortDesc(t.description || t.name, t.name === 'hypex_show' ? 240 : 100) }
+    const params = t.inputSchema ? toGeminiSchema(t.inputSchema, true) : null
+    if (params && params.properties && Object.keys(params.properties).length) decl.parameters = params
+    return decl
+  })
+
+// ── Live API: model auto-detectie + ephemeral token + Hypex snapshot ────────
+let cachedLiveModel = null
+let cachedLiveModelAt = 0
+
+async function resolveLiveModel() {
+  if (process.env.JARVIS_LIVE_MODEL) return process.env.JARVIS_LIVE_MODEL.replace(/^models\//, '')
+  if (cachedLiveModel && Date.now() - cachedLiveModelAt < 600000) return cachedLiveModel
+  const preferred = [
+    'gemini-3.8-live',
+    'gemini-3.1-flash-live-preview',
+    'gemini-2.5-flash-native-audio-preview-12-2025',
+    'gemini-2.5-flash-native-audio-latest',
+  ]
+  for (const ver of ['v1beta', 'v1alpha']) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/${ver}/models?key=${encodeURIComponent(KEY)}&pageSize=100`, {
+        signal: AbortSignal.timeout(5000),
+      })
+      if (!r.ok) continue
+      const data = await r.json().catch(() => ({}))
+      const liveModels = (data.models || [])
+        .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('bidiGenerateContent'))
+        .map(m => String(m.name || '').replace(/^models\//, ''))
+      if (!liveModels.length) continue
+      const pick = preferred.find(p => liveModels.includes(p))
+        || liveModels.find(n => /live|native-audio/i.test(n))
+        || liveModels[0]
+      cachedLiveModel = pick
+      cachedLiveModelAt = Date.now()
+      return pick
+    } catch {}
+  }
+  return 'gemini-2.5-flash-native-audio-preview-12-2025'
+}
+
+async function createEphemeralToken() {
+  const now = Date.now()
+  const body = {
+    uses: 1,
+    expireTime: new Date(now + 20 * 60 * 1000).toISOString(),
+    newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(),
+  }
+  let lastErr = null
+  for (const ver of ['v1alpha', 'v1beta']) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/${ver}/auth_tokens`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': KEY },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    })
+    const data = await r.json().catch(() => ({}))
+    if (r.ok && (data.name || data.token)) {
+      const token = data.name || data.token
+      return {
+        token,
+        wsUrl: `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.${ver}.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(token)}`,
+      }
+    }
+    lastErr = new Error(data?.error?.message || `Ephemeral token fout (${r.status})`)
+    if (r.status !== 404) break
+  }
+  throw lastErr || new Error('Kon geen Live sessietoken aanmaken')
+}
+
+async function fetchLiveSnapshot() {
+  const { date } = nowNL()
+  const end = new Date(date + 'T12:00:00Z')
+  end.setUTCDate(end.getUTCDate() + 6)
+  const to = end.toISOString().slice(0, 10)
+  const [today, week, money] = await Promise.all([
+    mcp.callTool('get_today', {}).then(r => mcp.compactOut(r, 'get_today')).catch(() => null),
+    mcp.callTool('list_agenda', { from: date, to }).then(r => mcp.compactOut(r, 'list_agenda')).catch(() => null),
+    mcp.callTool('get_overview', {}).then(r => mcp.compactOut(r, 'get_overview')).catch(() => null),
+  ])
+  return { today, week, money }
+}
+
+async function handleLiveSession(uid, body) {
+  const [model, auth, snapshot] = await Promise.all([
+    resolveLiveModel(),
+    createEphemeralToken(),
+    fetchLiveSnapshot(),
+  ])
+  const { date, weekday, time } = nowNL()
+  const tabLine = body.activeTab ? `Huidig open scherm in Hypex: ${body.activeTab}.` : ''
+  const snapJson = JSON.stringify(snapshot).slice(0, 12000)
+
+  const systemPrompt = [
+    `Je bent Jarvis, de persoonlijke realtime spraakassistent van Fachri in zijn app Hypex.`,
+    `Het is nu ${weekday} (${date}), ${time} (Europe/Amsterdam). ${tabLine}`,
+    `Spreek altijd natuurlijk, kort, scherp en vlot Nederlands (1 tot 2 zinnen per antwoord, geen opsommingen, kalme zelfverzekerde toon).`,
+    `Je hebt hieronder al een actuele LIVE SNAPSHOT van vandaag, de komende 7 dagen agenda en het maandbudget.`,
+    `- Gebruik die snapshot DIRECT bij vragen over vandaag, deze week, open taken of geld — je hoeft daar dus NIET eerst data-tools voor aan te roepen!`,
+    `- Roep wél actief hypex_show aan zodat het scherm van Fachri (ook zijn pc-monitor!) direct meespringt naar de juiste dag/week, taak, kaart of een voorstel-tijdvak (en vul title/points voor het Live-paneel).`,
+    `- Voor aanpassingen (taak/afspraak/uitgave/notitie) of extra data (notities, banktransacties, studie, recap) roep je direct de juiste tool aan. Vraag bij verwijderen of budgetwijzigingen kort bevestiging.`,
+    ``,
+    `LIVE SNAPSHOT (${date}):`,
+    snapJson,
+  ].join('\n')
+
+  live.broadcast(uid, { kind: 'jarvis', phase: 'listening' }).catch(() => {})
+
+  return {
+    token: auth.token,
+    wsUrl: auth.wsUrl,
+    model: `models/${model}`,
+    modelName: model,
+    voice: 'Charon',
+    systemPrompt,
+    tools: LIVE_FUNCTION_DECLARATIONS,
+  }
+}
+
+async function handleToolCalls(uid, body) {
+  const calls = Array.isArray(body.calls) ? body.calls : []
+  if (!calls.length) return { responses: [] }
+  live.broadcast(uid, { kind: 'jarvis', phase: 'thinking' }).catch(() => {})
+  const responses = await Promise.all(calls.map(async (c) => {
+    const name = String(c.name || '')
+    try {
+      const res = await mcp.callTool(name, c.args || {})
+      const compact = mcp.compactOut(res, name) ?? { ok: true }
+      const response = (compact && typeof compact === 'object' && !Array.isArray(compact)) ? compact : { result: compact }
+      return { id: c.id, name, response }
+    } catch (e) {
+      return { id: c.id, name, response: { error: e.message || 'Tool-fout' } }
+    }
+  }))
+  return { responses }
+}
+
 // ── HTTP Handler ────────────────────────────────────────────────────────────
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: HEADERS, body: '' }
@@ -410,6 +559,17 @@ exports.handler = async (event) => {
   try { body = JSON.parse(event.body || '{}') } catch { return resp(400, { error: 'ongeldige json' }) }
 
   try {
+    if (body.mode === 'live_session') return resp(200, await handleLiveSession(uid, body))
+    if (body.mode === 'tool') return resp(200, await handleToolCalls(uid, body))
+    if (body.mode === 'live_status') {
+      await live.broadcast(uid, {
+        kind: 'jarvis',
+        phase: body.phase || 'idle',
+        ...(body.reply !== undefined ? { reply: body.reply } : {}),
+        ...(Array.isArray(body.tools) ? { tools: body.tools } : {}),
+      }).catch(() => {})
+      return resp(200, { ok: true })
+    }
     if (body.mode === 'tts') return resp(200, await synthesizeTts(body.text, body.voice))
     return resp(200, await handleTurn(uid, body))
   } catch (e) {
@@ -418,4 +578,4 @@ exports.handler = async (event) => {
   }
 }
 
-exports._internal = { toGeminiSchema, FUNCTION_DECLARATIONS, pcmToWav, cleanSpeechText }
+exports._internal = { toGeminiSchema, FUNCTION_DECLARATIONS, LIVE_FUNCTION_DECLARATIONS, pcmToWav, cleanSpeechText }
