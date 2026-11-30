@@ -42,6 +42,7 @@ export function useHypexLive(userId, handlers) {
           ...(Array.isArray(p.tools) ? { tools: p.tools } : {}),
           ...(typeof p.monthSpend === 'number' ? { monthSpend: p.monthSpend } : {}),
         })
+        if (p.heard) s.addLog(`Jij: ${p.heard.length > 72 ? p.heard.slice(0, 69) + '…' : p.heard}`)
         if (p.reply) s.addLog(`Jarvis: ${p.reply.length > 72 ? p.reply.slice(0, 69) + '…' : p.reply}`)
       } else if (p.kind === 'show') {
         if (!s.on) return

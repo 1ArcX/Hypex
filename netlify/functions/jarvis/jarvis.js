@@ -603,6 +603,8 @@ async function handleLiveSession(uid, body) {
     `- Roep altijd hypex_show aan zodat het scherm (ook de pc-monitor) live meespringt!`,
     `- BELANGRIJK bij agenda/volgende week: geef ALTIJD date mee in hypex_show (bv. voor volgende week date="${anchors.nextMon}") zodat de agenda echt naar die week springt! Voor werkdagen/werkuren geef je ook type="Werk" mee.`,
     `- Vraag bij verwijderen of budgetwijzigingen eerst kort bevestiging.`,
+    `- Volgorde: eerst je tools (ook hypex_show), daarna EENMAAL je antwoord. Herhaal jezelf nooit, ook niet na een tool-resultaat.`,
+    `- Reageer alleen op wat Fachri echt zegt. Hoor je alleen ruis, een half woord of je eigen stem terug, zeg dan niets. Is zijn vraag onduidelijk, vraag dan kort wat hij bedoelt in plaats van te gokken.`,
     ``,
     `SNAPSHOT:`,
     snapText,
@@ -634,6 +636,10 @@ async function handleToolCalls(uid, body) {
     if (!LIVE_TOOL_NAMES.has(name)) return { id: c.id, name, response: { error: `Tool ${name} is niet beschikbaar in Jarvis Live` } }
     try {
       const res = await mcp.callTool(name, c.args || {})
+      // Na hypex_show begon het model zijn antwoord vaak opnieuw uit te spreken → expliciet zeggen dat dat niet hoeft
+      if (name === 'hypex_show' || name === 'hypex_topic') {
+        return { id: c.id, name, response: { ok: true, note: 'Staat op het scherm. Herhaal niets wat je al hebt gezegd.' } }
+      }
       const compact = mcp.compactOut(res, name) ?? { ok: true }
       const response = (compact && typeof compact === 'object' && !Array.isArray(compact)) ? compact : { result: compact }
       return { id: c.id, name, response }

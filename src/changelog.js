@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 66,
+    date: '2026-11-30',
+    title: 'Jarvis verstaat Nederlands',
+    items: [
+      { area: 'app', text: "Jarvis weet nu dat je Nederlands praat. Zijn spraakherkenning gokte eerst de taal en maakte van \"ga eens naar taken\" iets Russisch." },
+      { area: 'app', text: "Jarvis herhaalt zijn antwoord niet meer nadat hij iets op het scherm heeft gezet, en hij reageert niet meer op ruis of halve woorden." },
+      { area: 'app', text: "In de Log van het Live-paneel zie je nu per beurt wat Jarvis verstond (Jij) en wat hij antwoordde." },
+    ],
+  },
+  {
     id: 65,
     date: '2026-11-30',
     title: 'Jarvis hoort zichzelf niet meer',
