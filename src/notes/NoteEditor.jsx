@@ -200,6 +200,27 @@ export default function NoteEditor({
     if (!note.title && !note.content) { root.focus({ preventScroll: true }); setCaret(root, { line: 0, off: 0 }) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Van buitenaf gewijzigd (bv. Claude via Hypex Live, of een ander apparaat): nieuwe tekst tonen,
+  // tenzij je net zelf aan het typen bent (laatste 3 s) — dan wint jouw invoer.
+  const lastInput = useRef(0)
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const cur = readLines(root)
+    if ((cur[0]?.text || '') === (note.title || '') && serialize(cur.slice(1)) === (note.content || '')) return
+    if (document.activeElement === root && Date.now() - lastInput.current < 3000) return
+    const blocks = note.content ? parse(note.content).map(({ id, ...b }) => b) : []
+    const lines = [{ type: 'title', text: note.title || '' }, ...blocks]
+    const focused = document.activeElement === root
+    const caret = lastCaret.current
+    render(root, lines)
+    if (focused && caret) {
+      const line = Math.min(caret.line, lines.length - 1)
+      setCaret(root, { line, off: Math.min(caret.off, (lines[line]?.text || '').length) })
+    }
+    pushHist(lines, caret || { line: 0, off: 0 }, false)
+  }, [note.title, note.content]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Huidige regel bijhouden (voor de werkbalk)
   useEffect(() => {
     const on = () => {
@@ -217,6 +238,7 @@ export default function NoteEditor({
   useEffect(() => {
     const root = rootRef.current
     const before = (e) => {
+      lastInput.current = Date.now()
       const t = e.inputType
       if (t.startsWith('format')) { e.preventDefault(); return }
       if (t === 'historyUndo' || t === 'historyRedo') { e.preventDefault(); step(t === 'historyUndo' ? -1 : 1); return }

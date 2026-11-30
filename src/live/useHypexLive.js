@@ -36,8 +36,7 @@ export function useHypexLive(userId, handlers) {
         if (p.log) s.addLog(p.log)
       } else if (p.kind === 'show') {
         if (!s.on) return
-        s.setShow(p)
-        ref.current?.onShow?.(p)
+        ref.current?.onShow?.(p) // App.showLive zet zelf liveStore.show (met omgerekende sleutels)
       }
     }
 

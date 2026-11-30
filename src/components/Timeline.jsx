@@ -19,6 +19,8 @@ import { FilterTabs, IconButton, DragGhost } from './ui'
 import { useViewport } from '../hooks/useViewport'
 import { usePointerDrag } from '../hooks/usePointerDrag'
 import { NoteProgress } from '../utils/linkedNotes'
+import { saveTask } from '../utils/itemSave'
+import { typeIdOf } from '../utils/category'
 
 const WORK = 'var(--cat-werk)' // = categoryColor('werk')
 
@@ -165,17 +167,70 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
   const HOUR_H = isMobile ? BASE_HOUR_H : hourHeight(vp.h - (railBelow ? 250 : 0))
   const quarterSlots = HOUR_H >= 96
   const [current, setCurrent] = useState(initialDate || new Date())
-  // Hypex Live: Claude laat een dag/week zien → daarheen en die dag kort uitlichten (scan-effect, .hl-day)
+  // Hypex Live: Claude laat een dag/week zien → daarheen (pc: altijd weekweergave), dag kort uitlichten (.hl-day),
+  // items oplichten (ids en/of types), een tijdvak met eventueel een voorstel ("spook-blok") en ernaartoe scrollen.
   const liveShow = useLiveStore(s => s.show)
   const [liveDay, setLiveDay] = useState(null)
+  const [liveHL, setLiveHL] = useState(null) // { keys: Set, types: [], ds, slot, proposal, scrollTo, at }
   useEffect(() => {
     if (!liveShow || liveShow.view !== 'agenda' || !liveShow.date || Date.now() - liveShow.at > 6000) return
     setCurrent(new Date(liveShow.date + 'T12:00'))
-    if (!isMobile) setView(liveShow.range === 'week' ? 'week' : 'day')
+    if (!isMobile) setView('week')
     setLiveDay({ ds: liveShow.date, at: liveShow.at })
-    const t = setTimeout(() => setLiveDay(null), 8200)
-    return () => clearTimeout(t)
+    const hl = {
+      keys: new Set(liveShow.keys || []), types: (liveShow.types || []).map(t => String(t).toLowerCase()),
+      ds: liveShow.date, slot: liveShow.slot || null, proposal: liveShow.proposal || null, scrollTo: liveShow.scroll_to || null, at: liveShow.at,
+    }
+    setLiveHL(hl)
+    const t1 = setTimeout(() => setLiveDay(null), 3200)
+    // Oplichten na 8 s weg; een voorstel blijft staan tot je kiest
+    const t2 = setTimeout(() => setLiveHL(cur => (cur?.at === hl.at ? (cur.proposal ? { ...cur, keys: new Set(), types: [] } : null) : cur)), 8000)
+    return () => { clearTimeout(t1); clearTimeout(t2) }
   }, [liveShow?.at]) // eslint-disable-line react-hooks/exhaustive-deps
+  const itemCat = (item) => item.type === 'lesson' ? 'school' : item.type === 'work' ? 'werk'
+    : item.type === 'event' ? eventCategory(item.data) : item.type === 'task' ? taskCategory(item.data) : null
+  const liveMatch = (item) => {
+    if (!liveHL) return false
+    if (liveHL.keys.size && liveHL.keys.has(getItemHighlightKey(item))) return true
+    if (!liveHL.types.length) return false
+    const cat = itemCat(item)
+    const label = (CATEGORIES[cat]?.label || '').toLowerCase()
+    return liveHL.types.some(t => t === cat || t === label)
+  }
+  const acceptProposal = async () => {
+    const p = liveHL?.proposal, sl = liveHL?.slot
+    if (!p || !sl) return
+    const [h1, m1] = sl.start.split(':').map(Number), [h2, m2] = sl.end.split(':').map(Number)
+    const cat = p.type ? Object.keys(CATEGORIES).find(k => k === String(p.type).toLowerCase() || CATEGORIES[k].label.toLowerCase() === String(p.type).toLowerCase()) : null
+    const { error } = await saveTask(userId, {
+      title: p.title, date: liveHL.ds, time: sl.start, start_time: sl.start, end_time: sl.end,
+      duration_minutes: Math.max(5, (h2 * 60 + m2) - (h1 * 60 + m1)), ...(cat && typeIdOf(cat) ? { type_id: typeIdOf(cat) } : {}),
+    })
+    const st = useLiveStore.getState()
+    if (error) st.toast('Voorstel opslaan mislukt', error.message)
+    else { st.addLog(`Voorstel geaccepteerd: ${p.title}`); st.toast(`Ingepland: ${p.title}`, `${sl.start}–${sl.end}`) }
+    setLiveHL(null)
+  }
+  const rejectProposal = () => { useLiveStore.getState().addLog(`Voorstel geweigerd: ${liveHL?.proposal?.title || ''}`); setLiveHL(null) }
+  // Scrollen naar het tijdvak / scroll_to / het eerste opgelichte item
+  useEffect(() => {
+    if (!liveHL) return
+    const t = setTimeout(() => {
+      const el = scrollRef.current
+      if (!el) return
+      const toMins = (hm) => { const [h, m] = String(hm).split(':').map(Number); return h * 60 + (m || 0) }
+      let top = null
+      if (liveHL.scrollTo) top = (toMins(liveHL.scrollTo) / 60) * HOUR_H
+      else if (liveHL.slot) top = (toMins(liveHL.slot.start) / 60) * HOUR_H
+      else {
+        const box = el.getBoundingClientRect()
+        const tops = [...el.querySelectorAll('[data-hl="1"]')].map(n => n.getBoundingClientRect().top - box.top + el.scrollTop)
+        if (tops.length) top = Math.min(...tops)
+      }
+      if (top != null) el.scrollTo({ top: Math.max(0, top - 90), behavior: 'smooth' })
+    }, 250)
+    return () => clearTimeout(t)
+  }, [liveHL?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const [events, setEvents] = useState([])
   // Versleepte taken meteen op hun nieuwe plek tonen; na het verversen van de takenlijst valt dit weg
   const [taskPatch, setTaskPatch] = useState({})
@@ -964,6 +1019,29 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
               )
             })}
 
+            {/* Hypex Live: tijdvak + voorstel ("spook-blok") dat je kunt accepteren of weigeren */}
+            {liveHL?.slot && days.map((d, di) => {
+              if (toDateStr(d) !== liveHL.ds) return null
+              const toMins = (hm) => { const [h, m] = String(hm).split(':').map(Number); return h * 60 + (m || 0) }
+              const sm = toMins(liveHL.slot.start), em = Math.max(sm + 15, toMins(liveHL.slot.end))
+              const p = liveHL.proposal
+              return (
+                <div key={`live-slot-${liveHL.at}`} className="hl-slot" style={{
+                  top: (sm / 60) * HOUR_H, height: Math.max(26, ((em - sm) / 60) * HOUR_H - 2),
+                  left: `calc(${TIME_COL}px + (100% - ${TIME_COL}px) * ${di / N} + 2px)`, width: `calc((100% - ${TIME_COL}px) / ${N} - 6px)`,
+                }}>
+                  <div className="hl-slot-label">{p ? 'VOORSTEL' : 'TIJDVAK'} · {liveHL.slot.start}–{liveHL.slot.end}</div>
+                  {p && <div className="hl-slot-title">{p.title}</div>}
+                  {p && (
+                    <div className="hl-slot-actions">
+                      <button type="button" onClick={e => { e.stopPropagation(); acceptProposal() }}>Accepteren</button>
+                      <button type="button" className="is-ghost" onClick={e => { e.stopPropagation(); rejectProposal() }}>Weigeren</button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+
             {/* Events + Lessons + Tasks per day, with overlap layout */}
             {days.map((d, di) => {
               const colEvents = getEventsForDay(d)
@@ -1057,13 +1135,14 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                     const leftFrac = (di + item._col / item._colTotal) * dayFrac
                     const leftStyle = `calc(${TIME_COL}px + (100% - ${TIME_COL}px) * ${leftFrac})`
                     const widthStyle = `calc((100% - ${TIME_COL}px) * ${subFrac} - 4px)`
-                    const isHL = highlightKey && getItemHighlightKey(item) === highlightKey
-                    const hlStyle = isHL ? { outline: '2px solid rgba(255,255,255,0.9)', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(255,255,255,0.18), 0 0 18px rgba(255,255,255,0.25)', zIndex: 20, opacity: 1 } : {}
+                    const isLive = liveMatch(item)
+                    const isHL = (highlightKey && getItemHighlightKey(item) === highlightKey) || isLive
+                    const hlStyle = isLive ? { outline: '2px solid #3fd0ff', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(63,208,255,0.18), 0 0 20px rgba(63,208,255,0.35)', zIndex: 20, opacity: 1 } : isHL ? { outline: '2px solid rgba(255,255,255,0.9)', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(255,255,255,0.18), 0 0 18px rgba(255,255,255,0.25)', zIndex: 20, opacity: 1 } : {}
 
                     if (item.type === 'work') {
                       const sh = item.data
                       return (
-                        <div key={item.key} ref={isHL ? highlightRef : undefined} style={blockStyle(WORK, { top: `${top}px`, height: `${height}px`, left: leftStyle, width: widthStyle, zIndex: 1, cursor: 'default', ...hlStyle })}>
+                        <div key={item.key} ref={isHL ? highlightRef : undefined} data-hl={isHL ? '1' : undefined} style={blockStyle(WORK, { top: `${top}px`, height: `${height}px`, left: leftStyle, width: widthStyle, zIndex: 1, cursor: 'default', ...hlStyle })}>
                           <div style={blockTitle(WORK)}>
                             Jumbo
                           </div>
@@ -1093,7 +1172,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                       ].filter(Boolean).join(' · ')
                       return (
                         <div key={item.key}
-                          ref={isHL ? highlightRef : undefined}
+                          ref={isHL ? highlightRef : undefined} data-hl={isHL ? '1' : undefined}
                           onClick={e => { e.stopPropagation(); setLessonDetail(les) }}
                           {...kbdClick(`Les ${lesTitle}`, e => { e.stopPropagation(); setLessonDetail(les) })}
                           style={blockStyle(color, { top: `${top}px`, height: `${height}px`, left: leftStyle, width: widthStyle, zIndex: 1, opacity: cancelled ? 0.55 : 1, ...hlStyle })}>
@@ -1118,7 +1197,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                       const evH = Math.max(20, ((item.evEnd - item.evStart) / 60) * HOUR_H - 2)
                       return (
                         <div key={item.key}
-                          ref={isHL ? highlightRef : undefined}
+                          ref={isHL ? highlightRef : undefined} data-hl={isHL ? '1' : undefined}
                           {...dragBind(eventDrag(item, ev, di, d, color, disp.title))} className={isDragSrc(item.key) ? 'is-drag-src' : undefined}
                           onClick={e => openEditEvent(ev, e)}
                           {...kbdClick(`${disp.title}, ${fmtTime(s)} tot ${fmtTime(en)}`, e => openEditEvent(ev, e))}
@@ -1147,7 +1226,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                       const disp = eventDisplay(ev)
                       return (
                         <div key={item.key}
-                          ref={isHL ? highlightRef : undefined}
+                          ref={isHL ? highlightRef : undefined} data-hl={isHL ? '1' : undefined}
                           {...dragBind(eventDrag(item, ev, di, d, color, disp.title))} className={isDragSrc(item.key) ? 'is-drag-src' : undefined}
                           onClick={e => openEditEvent(ev, e)}
                           {...kbdClick(`${disp.title}, ${fmtTime(s)} tot ${fmtTime(en)}`, e => openEditEvent(ev, e))}
@@ -1234,7 +1313,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                         </>
                       )
                       const common = {
-                        ref: isHL ? highlightRef : undefined, onClick: open,
+                        ref: isHL ? highlightRef : undefined, 'data-hl': isHL ? '1' : undefined, onClick: open,
                         ...dragBind({ key: item.key, kind: 'task', mode: 'timed', data: task, di, dayStr: toDateStr(d), evStart: item.evStart, evEnd: item.evEnd, dur: item.evEnd - item.evStart, lockDay: !!task.recurrence, title: task.title, color }),
                         className: isDragSrc(item.key) ? 'is-drag-src' : undefined,
                         ...kbdClick(`Taak ${task.title}`, open),
