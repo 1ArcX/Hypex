@@ -57,6 +57,13 @@
   status = 200
   force = true
 
+# Spraakmodus (Claude-spraak, zuinig: één hypex-tool met catalogus): /mcp/hypex-voice/<GELD_MCP_TOKEN>
+[[redirects]]
+  from = "/mcp/hypex-voice/*"
+  to = "/.netlify/functions/geld-mcp/voice/:splat"
+  status = 200
+  force = true
+
 # Zelfde server, oude URL (bestaande connector blijft werken): /mcp/geld/<GELD_MCP_TOKEN>
 [[redirects]]
   from = "/mcp/geld/*"

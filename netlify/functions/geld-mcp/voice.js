@@ -1,0 +1,87 @@
+// Spraakmodus van de Hypex-connector (/mcp/hypex-voice/<token>).
+// Claude-spraak stuurt bij ELKE beurt alle tool-definities + instructies opnieuw mee. Met 52 losse tools
+// is dat ~13k tokens per zin, en zo zit de 5-uurslimiet binnen 10 minuten vol. Hier dezelfde 52 tools,
+// maar achter één tool `hypex` met een korte catalogus (naam + argumenten + één regel uitleg) en
+// `hypex_schema` voor de volledige beschrijving als Claude die nodig heeft. Uitvoering = exact dezelfde callTool.
+
+// Korte catalogusregel: create_task(title, date?, daypart?:ochtend|middag|avond, …) – eerste zin van de uitleg
+function propSig(name, p, required) {
+  let t = ''
+  const type = Array.isArray(p?.type) ? p.type.find(x => x !== 'null') : p?.type
+  if (Array.isArray(p?.enum) && p.enum.length && p.enum.length <= 8) t = ':' + p.enum.join('|')
+  else if (type === 'number' || type === 'integer') t = ':n'
+  else if (type === 'boolean') t = ':bool'
+  else if (type === 'array') t = '[]'
+  else if (type === 'object') t = p.properties ? `{${Object.keys(p.properties).join(',')}}` : '{}'
+  return `${name}${required ? '' : '?'}${t}`
+}
+
+function firstSentence(s, max = 70) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim()
+  const cut = t.split(/(?<=[.:;])\s/)[0].replace(/[.:;]$/, '')
+  return cut.length > max ? cut.slice(0, max - 1) + '…' : cut
+}
+
+function catalogLine(tool) {
+  const props = tool.inputSchema?.properties || {}
+  const req = new Set(tool.inputSchema?.required || [])
+  const args = Object.entries(props).map(([k, p]) => propSig(k, p, req.has(k))).join(', ')
+  return `${tool.name}(${args}) – ${firstSentence(tool.description)}`
+}
+
+const VOICE_INSTRUCTIONS = `Hypex (Fachri's app) via spraak. Antwoord kort en natuurlijk in het Nederlands, zonder opsommingen of markdown.
+Alles loopt via de tool hypex({tool, args}); de catalogus staat in de beschrijving van hypex. Twijfel je over argumenten of regels, roep dan hypex_schema({tool}) aan (of tool="regels" voor alle huisregels).
+Tijdzone Europe/Amsterdam, datums YYYY-MM-DD, tijden HH:MM. Begin met get_today (heeft agenda, taken per dagdeel, routines en wat al gedaan is) of get_today met date voor een andere dag. Plan in met find_free_time.
+Feed-items (id "feed:…", lessen/werk) alleen via update_feed_event. Notities: kleine wijzigingen met update_note check/uncheck/replace/append, nooit de hele inhoud opnieuw. Vaste inkomsten via fill_recurring_income.
+Zuinig zijn (lang gesprek): vraag niets opnieuw op wat je al weet, gebruik korte periodes, en roep hooguit één hypex_show per antwoord aan om het op het scherm te tonen.
+Doe kleine dingen waar Fachri duidelijk om vraagt meteen (taak toevoegen, verplaatsen, afvinken, notitie aanvullen, uitgave noteren) en zeg kort wat je deed. Vraag alleen eerst bevestiging bij verwijderen, budget- of bankwijzigingen, vaste inkomsten, of als het verzoek onduidelijk is.`
+
+function buildVoice(allTools, fullInstructions) {
+  const byName = new Map(allTools.map(t => [t.name, t]))
+  const catalog = allTools.map(catalogLine).join('\n')
+  const tools = [
+    {
+      name: 'hypex',
+      description: `Voer een Hypex-tool uit: tool = naam, args = argumenten (? = optioneel, a|b = keuze, :n = getal, [] = lijst). Catalogus:\n${catalog}`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          tool: { type: 'string', enum: allTools.map(t => t.name) },
+          args: { type: 'object', description: 'Argumenten van die tool' },
+        },
+        required: ['tool'],
+      },
+    },
+    {
+      name: 'hypex_schema',
+      description: 'Volledige beschrijving en argumenten van één tool, of tool="regels" voor alle huisregels (agenda, notities, studie, geld).',
+      inputSchema: { type: 'object', properties: { tool: { type: 'string' } }, required: ['tool'] },
+      annotations: { readOnlyHint: true },
+    },
+  ]
+
+  // Geeft { name, args } voor callTool, of { result } voor hypex_schema
+  function resolve(name, args = {}) {
+    if (name === 'hypex_schema') {
+      const t = String(args.tool || '')
+      if (t === 'regels' || t === 'rules') return { result: { regels: fullInstructions } }
+      const def = byName.get(t)
+      if (!def) throw new Error(`Onbekende tool: ${t}`)
+      return { result: { name: def.name, description: def.description, inputSchema: def.inputSchema } }
+    }
+    if (name === 'hypex') {
+      const t = String(args.tool || '')
+      if (!byName.has(t)) throw new Error(`Onbekende tool: ${t}. Kies uit de catalogus.`)
+      let a = args.args
+      if (typeof a === 'string') { try { a = JSON.parse(a) } catch { a = {} } }
+      return { name: t, args: a && typeof a === 'object' ? a : {} }
+    }
+    // Ook een directe aanroep van een echte tool accepteren (sommige clients doen dat toch)
+    if (byName.has(name)) return { name, args }
+    throw new Error(`Onbekende tool: ${name}`)
+  }
+
+  return { tools, instructions: VOICE_INSTRUCTIONS, resolve }
+}
+
+module.exports = { buildVoice, catalogLine }

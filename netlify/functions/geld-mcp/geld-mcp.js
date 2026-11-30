@@ -632,31 +632,34 @@ ${study.INSTRUCTIONS}
 
 ${GELD_INSTRUCTIONS}`
 const ALL_TOOLS = [...planner.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
+// Spraakmodus: zelfde tools achter één `hypex`-tool met korte catalogus (zie voice.js)
+const VOICE = require('./voice').buildVoice(ALL_TOOLS, INSTRUCTIONS)
 
 // Tool-uitkomst inkorten voor Claude: null/''/[]/{}/false weg (ontbreekt = nee/leeg), standaardprioriteit weg,
 // lange beschrijvingen (bv. WDK/MijnX-feedteksten) afkappen. Volledige tekst van één item: get_note / list_agenda met type.
 const LONG_TEXT_KEYS = new Set(['description', 'note', 'notes'])
 const FULL_TEXT_TOOLS = new Set(['get_note', 'get_recap', 'list_recaps'])
-function compactOut(v, tool, key, depth = 0) {
+function compactOut(v, tool, key, depth = 0, max = 160) {
   if (Array.isArray(v)) {
-    const out = v.map(x => compactOut(x, tool, undefined, depth + 1)).filter(x => x !== undefined)
+    const out = v.map(x => compactOut(x, tool, undefined, depth + 1, max)).filter(x => x !== undefined)
     return out.length ? out : undefined
   }
   if (v && typeof v === 'object') {
     const out = {}
     for (const [k, x] of Object.entries(v)) {
       if (k === 'priority' && x === 'normaal') continue
-      const y = compactOut(x, tool, k, depth + 1)
+      const y = compactOut(x, tool, k, depth + 1, max)
       if (y !== undefined) out[k] = y
     }
     return Object.keys(out).length ? out : undefined
   }
   if (v === null || v === undefined || v === '' || (v === false && depth > 1)) return undefined
-  if (typeof v === 'string' && LONG_TEXT_KEYS.has(key) && !FULL_TEXT_TOOLS.has(tool) && v.length > 160) return v.slice(0, 157) + '…'
+  if (typeof v === 'string' && LONG_TEXT_KEYS.has(key) && !FULL_TEXT_TOOLS.has(tool) && v.length > max) return v.slice(0, max - 3) + '…'
   return v
 }
 
-async function handleMessage(msg) {
+async function handleMessage(msg, opts = {}) {
+  const voice = !!opts.voice
   const { id, method, params } = msg || {}
   const isRequest = id !== undefined && id !== null
   const ok = (result) => ({ jsonrpc: '2.0', id, result })
@@ -669,12 +672,22 @@ async function handleMessage(msg) {
       return ok({
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'hypex', version: '2.0.0' },
-        instructions: INSTRUCTIONS,
+        serverInfo: { name: voice ? 'hypex-voice' : 'hypex', version: '2.1.0' },
+        instructions: voice ? VOICE.instructions : INSTRUCTIONS,
       })
     }
     if (method === 'ping') return ok({})
-    if (method === 'tools/list') return ok({ tools: ALL_TOOLS })
+    if (method === 'tools/list') return ok({ tools: voice ? VOICE.tools : ALL_TOOLS })
+    if (method === 'tools/call' && voice) {
+      try {
+        const r = VOICE.resolve(params?.name, params?.arguments || {})
+        const result = r.result ?? await callTool(r.name, r.args)
+        // In een lang spraakgesprek blijft elk resultaat in de context: teksten korter afkappen
+        return ok({ content: [{ type: 'text', text: JSON.stringify(r.result ? result : (compactOut(result, r.name, undefined, 0, 100) ?? { ok: true })) }] })
+      } catch (e) {
+        return ok({ content: [{ type: 'text', text: `Fout: ${e.message}` }], isError: true })
+      }
+    }
     if (method === 'tools/call') {
       const name = params?.name
       if (!ALL_TOOLS.some(t => t.name === name)) return fail(-32602, `Onbekende tool: ${name}`)
@@ -713,13 +726,15 @@ exports.handler = async (event) => {
   try { body = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString() : (event.body || '')) }
   catch { return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) } }
 
+  // Spraakmodus via /mcp/hypex-voice/<token> of ?voice=1
+  const voice = /voice/i.test(event.path || '') || /voice/i.test(event.rawUrl || '') || (event.queryStringParameters || {}).voice === '1'
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map(handleMessage))).filter(Boolean)
+    const out = (await Promise.all(body.map(m => handleMessage(m, { voice })))).filter(Boolean)
     return out.length ? { statusCode: 200, headers: HEADERS, body: JSON.stringify(out) } : { statusCode: 202, headers: HEADERS, body: '' }
   }
-  const res = await handleMessage(body)
+  const res = await handleMessage(body, { voice })
   return res ? { statusCode: 200, headers: HEADERS, body: JSON.stringify(res) } : { statusCode: 202, headers: HEADERS, body: '' }
 }
 
 // Voor tests + Hypex Jarvis (hergebruik van alle tools, instructies en compacte output)
-exports._internal = { overview, callTool, handleMessage, TOOLS: ALL_TOOLS, INSTRUCTIONS, compactOut }
+exports._internal = { overview, callTool, handleMessage, TOOLS: ALL_TOOLS, INSTRUCTIONS, compactOut, VOICE }
