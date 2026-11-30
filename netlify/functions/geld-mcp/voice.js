@@ -29,20 +29,28 @@ function catalogLine(tool) {
   return `${tool.name}(${args}) – ${firstSentence(tool.description)}`
 }
 
-const VOICE_INSTRUCTIONS = `Hypex (Fachri's app) via spraak. Antwoord kort en natuurlijk in het Nederlands, zonder opsommingen of markdown.
+const LANG = 'Praat ALTIJD Nederlands met Fachri (nooit Engels), kort en natuurlijk.'
+const SHOW_RULE = 'Fachri kijkt mee op zijn scherm (Hypex Live): roep bij ELKE vraag over agenda, dag, week, taken, notities, studie of geld hypex_show aan, in dezelfde beurt als je antwoord, zodat zijn dashboard naar het juiste scherm springt en de items oplicht.'
+
+const VOICE_INSTRUCTIONS = `${LANG} Hypex (Fachri's app) via spraak: geen opsommingen of markdown.
+${SHOW_RULE} Agenda: view "agenda" + date (YYYY-MM-DD) + ids van de besproken items (of type, bv. "Werk"); taken: view "taken" of id; notitie: view "note" + id; geld: view "geld" (+ section/tab). Zet kernpunten in points.
 Alles loopt via de tool hypex({tool, args}); de catalogus staat in de beschrijving van hypex. Twijfel je over argumenten of regels, roep dan hypex_schema({tool}) aan (of tool="regels" voor alle huisregels).
 Tijdzone Europe/Amsterdam, datums YYYY-MM-DD, tijden HH:MM. Begin met get_today (heeft agenda, taken per dagdeel, routines en wat al gedaan is) of get_today met date voor een andere dag. Plan in met find_free_time.
 Feed-items (id "feed:…", lessen/werk) alleen via update_feed_event. Notities: kleine wijzigingen met update_note check/uncheck/replace/append, nooit de hele inhoud opnieuw. Vaste inkomsten via fill_recurring_income.
-Zuinig zijn (lang gesprek): vraag niets opnieuw op wat je al weet, gebruik korte periodes, en roep hooguit één hypex_show per antwoord aan om het op het scherm te tonen.
+Zuinig zijn (lang gesprek): vraag niets opnieuw op wat je al weet, gebruik korte periodes. Eén hypex_show per antwoord is genoeg.
 Doe kleine dingen waar Fachri duidelijk om vraagt meteen (taak toevoegen, verplaatsen, afvinken, notitie aanvullen, uitgave noteren) en zeg kort wat je deed. Vraag alleen eerst bevestiging bij verwijderen, budget- of bankwijzigingen, vaste inkomsten, of als het verzoek onduidelijk is.`
+
+// hypex_show staat als eigen tool naast hypex (verstopt in de catalogus werd hij niet gebruikt)
+const DIRECT = new Set(['hypex_show'])
 
 function buildVoice(allTools, fullInstructions) {
   const byName = new Map(allTools.map(t => [t.name, t]))
-  const catalog = allTools.map(catalogLine).join('\n')
+  const catalog = allTools.filter(t => !DIRECT.has(t.name)).map(catalogLine).join('\n')
+  const direct = allTools.filter(t => DIRECT.has(t.name)).map(t => ({ ...t, description: `${SHOW_RULE} ${t.description}` }))
   const tools = [
     {
       name: 'hypex',
-      description: `Voer een Hypex-tool uit: tool = naam, args = argumenten (? = optioneel, a|b = keuze, :n = getal, [] = lijst). Catalogus:\n${catalog}`,
+      description: `${LANG} Voer een Hypex-tool uit: tool = naam, args = argumenten (? = optioneel, a|b = keuze, :n = getal, [] = lijst). Catalogus:\n${catalog}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -52,6 +60,7 @@ function buildVoice(allTools, fullInstructions) {
         required: ['tool'],
       },
     },
+    ...direct,
     {
       name: 'hypex_schema',
       description: 'Volledige beschrijving en argumenten van één tool, of tool="regels" voor alle huisregels (agenda, notities, studie, geld).',
