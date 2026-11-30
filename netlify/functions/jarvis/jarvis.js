@@ -13,6 +13,7 @@ const ADMIN = (process.env.WIDGET_USER_EMAIL || 'zhafirfachri@gmail.com').toLowe
 const TZ = 'Europe/Amsterdam'
 
 const MODELS = {
+  fast: process.env.JARVIS_FAST_MODEL || 'gemini-2.5-flash',
   flash: process.env.JARVIS_FLASH_MODEL || 'gemini-3-flash-preview',
   pro: process.env.JARVIS_PRO_MODEL || 'gemini-3.1-pro-preview',
 }
@@ -25,6 +26,7 @@ const TTS_MODELS = [
 
 // Geschatte prijzen per 1M tokens (USD) voor het verbruiksoverzicht in de HUD
 const PRICES = {
+  fast: { in: 0.30, out: 2.50 },
   flash: { in: 0.50, out: 3.00 },
   pro: { in: 2.00, out: 12.00 },
   tts: { in: 0.50, out: 6.00 },
@@ -209,13 +211,17 @@ async function synthesizeTts(text, voice = 'Charon') {
   if (!clean) return null
 
   // 1. Probeer eerst razendsnelle Cloud Chirp 3 HD TTS (~0,4s, MP3)
+  let cloudErr = null
   if (Date.now() >= cloudTtsRetryAt) {
     try {
       return await synthesizeCloudTts(clean, voice)
     } catch (e) {
+      cloudErr = `${e.status || 'err'}: ${String(e.message || '').slice(0, 60)}`
       if (e.status === 403 || e.status === 401) cloudTtsRetryAt = Date.now() + 60000
       console.warn('[jarvis] Cloud TTS overgeslagen, val terug op Gemini TTS:', e.status, e.message)
     }
+  } else {
+    cloudErr = '403 (cooldown)'
   }
 
   // 2. Fallback: Gemini Native TTS (WAV)
@@ -268,13 +274,15 @@ async function synthesizeTts(text, voice = 'Charon') {
     audioBase64: outBase64,
     mimeType: outMime,
     model: usedModel,
+    cloudErr,
     usage: { ...usage, costUsd: calcCost(usage, 'tts') },
   }
 }
 
 // ── Mode 1: Gespreksbeurt (audio of tekst + Hypex tool-loop + optionele TTS) ─
 async function handleTurn(uid, body) {
-  const tier = body.model === 'pro' ? 'pro' : 'flash'
+  const t0 = Date.now()
+  const tier = body.model === 'pro' ? 'pro' : body.model === 'flash' ? 'flash' : 'fast'
   const modelId = MODELS[tier]
   const wantTts = body.wantTts !== false
   const history = Array.isArray(body.history) ? body.history.slice(-8) : []
@@ -310,15 +318,19 @@ async function handleTurn(uid, body) {
   const tools = [{ functionDeclarations: FUNCTION_DECLARATIONS }]
   const usage = { inputTokens: 0, outputTokens: 0 }
   const toolsUsed = []
-  let useThinkingConfig = /^gemini-3/i.test(modelId)
-  const thinkingLevel = tier === 'pro' ? 'low' : 'minimal'
+  let useThinkingConfig = /^gemini-(2\.5|3)/i.test(modelId)
+  const thinkingCfg = /^gemini-3/i.test(modelId)
+    ? { thinkingLevel: tier === 'pro' ? 'low' : 'minimal' }
+    : { thinkingBudget: 0 }
 
   let reply = ''
   let silent = true
+  let rounds = 0
 
   for (let round = 0; round < 5; round++) {
+    rounds = round + 1
     const generationConfig = { maxOutputTokens: 700 }
-    if (useThinkingConfig) generationConfig.thinkingConfig = { thinkingLevel }
+    if (useThinkingConfig) generationConfig.thinkingConfig = thinkingCfg
 
     let data
     try {
@@ -387,11 +399,13 @@ async function handleTurn(uid, body) {
     return { reply: '', silent: true, toolsUsed, model: modelId, tier, usage: { ...usage, costUsd: calcCost(usage, tier) } }
   }
 
+  const brainMs = Date.now() - t0
   // Broadcast antwoord + tools direct naar alle schermen (pc-monitor werkt meteen bij, nog vóór TTS klaar is!)
   const brainCost = calcCost(usage, tier)
   await live.broadcast(uid, { kind: 'jarvis', phase: wantTts ? 'speaking' : 'idle', reply, tools: toolsUsed }).catch(() => {})
 
-  let audioBase64 = null, mimeType = null, ttsModel = null, ttsError = null, ttsCost = 0
+  const tTts = Date.now()
+  let audioBase64 = null, mimeType = null, ttsModel = null, ttsError = null, cloudErr = null, ttsCost = 0
   if (wantTts) {
     try {
       const tts = await synthesizeTts(reply, body.voice || 'Charon')
@@ -399,6 +413,7 @@ async function handleTurn(uid, body) {
         audioBase64 = tts.audioBase64
         mimeType = tts.mimeType
         ttsModel = tts.model
+        cloudErr = tts.cloudErr || null
         ttsCost = tts.usage?.costUsd || 0
       }
     } catch (e) {
@@ -406,11 +421,13 @@ async function handleTurn(uid, body) {
       ttsError = e.message
     }
   }
+  const ttsMs = wantTts ? Date.now() - tTts : 0
 
   const totalCost = Math.round((brainCost + ttsCost) * 1e6) / 1e6
   return {
     reply, silent: false, toolsUsed, model: modelId, tier,
     audioBase64, mimeType, ttsModel, ttsError,
+    timing: { brainMs, ttsMs, rounds, ttsModel, cloudErr },
     usage: { ...usage, costUsd: totalCost },
   }
 }

@@ -15,8 +15,8 @@ const MUTE_KEY = 'hypex_jarvis_muted'
 const SPEND_PREFIX = 'hypex_jarvis_spend_'
 const MONTHLY_CAP_USD = 8.50
 
-const SPEECH_THRESHOLD = 0.022   // RMS waarboven we spraak herkennen
-const SILENCE_THRESHOLD = 0.015  // RMS waaronder we stilte tellen
+const SPEECH_THRESHOLD = 0.026   // RMS waarboven we spraak herkennen
+const SILENCE_THRESHOLD = 0.019  // RMS waaronder we stilte tellen
 const SPEECH_MIN_MS = 120        // minimale spraakduur voordat stilte mag stoppen
 const SILENCE_STOP_MS = 650      // vlotte stiltedetectie → direct versturen
 const IDLE_TIMEOUT_MS = 16000    // in handsfree: na 16 s stilte microfoon netjes uit
@@ -60,11 +60,14 @@ function base64ToArrayBuffer(b64) {
 export function useJarvisVoice({ activePage } = {}) {
   const [phase, setPhase] = useState('idle') // idle | listening | thinking | speaking
   const [level, setLevel] = useState(0)      // 0..1 voor de pulserende orb
-  const [model, setModelState] = useState(() => { try { return localStorage.getItem(MODEL_KEY) === 'pro' ? 'pro' : 'flash' } catch { return 'flash' } })
+  const [model, setModelState] = useState(() => {
+    try { const v = localStorage.getItem(MODEL_KEY); return v === 'pro' || v === 'flash' ? v : 'fast' } catch { return 'fast' }
+  })
   const [handsfree, setHandsfreeState] = useState(() => { try { const v = localStorage.getItem(HF_KEY); return v == null ? true : v === '1' } catch { return true } })
   const [muted, setMutedState] = useState(() => { try { return localStorage.getItem(MUTE_KEY) === '1' } catch { return false } })
   const [messages, setMessages] = useState([]) // [{ role: 'user'|'model', text, tools?, at }]
   const [error, setError] = useState('')
+  const [lastTiming, setLastTiming] = useState(null)
   const [monthSpend, setMonthSpend] = useState(readSpend)
   const [capBypassed, setCapBypassed] = useState(false)
 
@@ -87,7 +90,7 @@ export function useJarvisVoice({ activePage } = {}) {
   const unmountedRef = useRef(false)
   const wantCancelRef = useRef(false)
 
-  const setModel = (m) => { const v = m === 'pro' ? 'pro' : 'flash'; setModelState(v); try { localStorage.setItem(MODEL_KEY, v) } catch {} }
+  const setModel = (m) => { const v = m === 'pro' || m === 'flash' ? m : 'fast'; setModelState(v); try { localStorage.setItem(MODEL_KEY, v) } catch {} }
   const setHandsfree = (v) => { const b = !!v; setHandsfreeState(b); try { localStorage.setItem(HF_KEY, b ? '1' : '0') } catch {} }
   const setMuted = (v) => { const b = !!v; setMutedState(b); try { localStorage.setItem(MUTE_KEY, b ? '1' : '0') } catch {} }
 
@@ -264,6 +267,7 @@ export function useJarvisVoice({ activePage } = {}) {
       useLiveStore.getState().bump()
       useLiveStore.getState().setJarvis({ phase: !mutedRef.current ? 'speaking' : 'idle', reply: res.reply, tools: res.toolsUsed || [] })
 
+      if (res.timing) setLastTiming(res.timing)
       if (res.ttsError) setError(`Stem-fout: ${res.ttsError}`)
 
       if (!mutedRef.current) {
@@ -478,7 +482,7 @@ export function useJarvisVoice({ activePage } = {}) {
 
   return {
     phase, level, model, setModel, handsfree, setHandsfree, muted, setMuted,
-    messages, error, monthSpend, monthlyCap: MONTHLY_CAP_USD, capBypassed, setCapBypassed,
+    messages, error, lastTiming, monthSpend, monthlyCap: MONTHLY_CAP_USD, capBypassed, setCapBypassed,
     toggleMic, stopAll, sendText, resetChat,
   }
 }
