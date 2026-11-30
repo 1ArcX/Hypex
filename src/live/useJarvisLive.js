@@ -62,6 +62,14 @@ function base64ToInt16(b64) {
   return new Int16Array(bytes.buffer)
 }
 
+function cleanTranscript(s) {
+  return String(s || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\((?:pause|silence|noise|inaudible|no speech)\)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 // Bereken kosten uit Gemini Live usageMetadata (audio vs tekst tokens)
 function costFromLiveUsage(meta) {
   if (!meta) return 0
@@ -424,10 +432,11 @@ export function useJarvisLive({ activePage } = {}) {
         return
       }
 
-      // Live transcriptie van wat Jarvis zegt
+      // Live transcriptie van wat Jarvis zegt (strip interne tags zoals <no speech>(pause))
       if (sc.outputTranscription?.text) {
         turnTextRef.current += sc.outputTranscription.text
-        setLiveReply(turnTextRef.current.trim())
+        const cleaned = cleanTranscript(turnTextRef.current)
+        if (cleaned) setLiveReply(cleaned)
       }
 
       // Binnenkomende 24kHz PCM audio direct afspelen
@@ -440,7 +449,7 @@ export function useJarvisLive({ activePage } = {}) {
       }
 
       if (sc.turnComplete) {
-        const finalText = turnTextRef.current.trim()
+        const finalText = cleanTranscript(turnTextRef.current)
         const finalTools = [...turnToolsRef.current]
         if (finalText) {
           useLiveStore.getState().bump()
