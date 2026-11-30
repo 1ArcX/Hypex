@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 63,
+    date: '2026-11-30',
+    title: 'Jarvis blijft Nederlands praten',
+    items: [
+      { area: 'app', text: "Jarvis schakelt niet meer zomaar over naar Spaans of een andere taal: hij praat nu altijd Nederlands, ook als hij je even slecht verstaat." },
+      { area: 'app', text: "Jarvis noemt aan het begin van een gesprek het juiste aantal open taken en de tijd van je volgende afspraak (met vertrektijd)." },
+      { area: 'focus', text: "Jarvis kan nu ook je Focus-overzicht opvragen: studietijd, streak en vakken." },
+    ],
+  },
+  {
     id: 62,
     date: '2026-11-30',
     title: 'Jarvis zuiniger, gesynchroniseerd verbruik en werkuren',
