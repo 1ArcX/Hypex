@@ -1,14 +1,11 @@
 // Hypex Jarvis — spraak- en chat-assistent direct in Hypex Live (Ctrl + J).
 // Gebruikt dezelfde GEMINI_API_KEY (Google AI Pro / Cloud credits) én hergebruikt rechtstreeks alle 52 echte
 // tools + instructies uit ../geld-mcp/geld-mcp.js (agenda, taken, geld, bank, studie, notities, recap, hypex_show).
-// Elke wijziging en elke hypex_show zendt automatisch via Supabase Realtime naar de open app.
-//
-// Twee modi op één endpoint (/.netlify/functions/jarvis):
-//  - mode: 'turn' → ontvangt audio (base64) of tekst + korte geschiedenis → Gemini tool-loop → antwoord + usage.
-//  - mode: 'tts'  → zet het korte antwoord om naar een natuurlijke Nederlandse Jarvis-stem (Gemini Native TTS → WAV).
+// Broadcast ook de live Jarvis-status + antwoord naar alle verbonden apparaten (bv. telefoon → pc-monitor).
 
 const { createClient } = require('@supabase/supabase-js')
 const mcp = require('../geld-mcp/geld-mcp')._internal
+const live = require('../geld-mcp/live')
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 const KEY = process.env.GEMINI_API_KEY
@@ -21,6 +18,7 @@ const MODELS = {
 }
 const TTS_MODELS = [
   process.env.JARVIS_TTS_MODEL,
+  'gemini-3.8-flash-lite-tts',
   'gemini-3.8-flash-tts',
   'gemini-2.5-flash-preview-tts',
 ].filter((v, i, a) => v && a.indexOf(v) === i)
@@ -29,7 +27,7 @@ const TTS_MODELS = [
 const PRICES = {
   flash: { in: 0.50, out: 3.00 },
   pro: { in: 2.00, out: 12.00 },
-  tts: { in: 0.50, out: 9.00 },
+  tts: { in: 0.50, out: 6.00 },
 }
 
 const HEADERS = {
@@ -92,9 +90,10 @@ function buildSystemPrompt(activeTab) {
     `Je bent Jarvis, de persoonlijke spraakassistent van Fachri direct in zijn app Hypex.`,
     `Het is nu ${weekday} (${date}), ${time} (Europe/Amsterdam). ${tabLine}`,
     `Spraakregels:`,
-    `- Antwoord altijd in natuurlijk, kort, scherp Nederlands — alsof je het hardop uitspreekt (meestal 1 tot 3 zinnen).`,
+    `- Antwoord altijd in natuurlijk, kort, scherp Nederlands — alsof je het hardop uitspreekt (liefst 1 tot 2 vlotte zinnen).`,
     `- Gebruik GEEN markdown (geen sterretjes, hashtags, opsommingstekens, backticks of emoji's): je tekst wordt direct voorgelezen.`,
-    `- Gebruik hypex_show actief om de juiste dag/week, taak, notitie, kaart, tab of een voorstel-tijdvak op het scherm te laten oplichten, en zet kernpunten in points zodat je antwoord zelf lekker kort blijft.`,
+    `- Snelheid is belangrijk: roep tools zo veel mogelijk parallel aan in één ronde (bv. data ophalen + hypex_show tegelijk als je de view al weet).`,
+    `- Gebruik hypex_show actief om de juiste dag/week, taak, notitie, kaart, tab of een voorstel-tijdvak op het scherm te laten oplichten, en zet kernpunten in points zodat je gesproken antwoord lekker kort blijft.`,
     `- Bevestig snelle aanpassingen kort en zelfverzekerd. Vraag voor destructieve acties (verwijderen, budgetten wijzigen, banktransacties verwerken) eerst kort bevestiging.`,
     `- Als een spraakopname alleen stilte, ruis of een los klikje bevat zonder verstaanbare vraag of opdracht, roep dan geen tools aan en antwoord exact met [STILTE].`,
     ``,
@@ -103,7 +102,7 @@ function buildSystemPrompt(activeTab) {
 }
 
 // ── Gemini REST call helper ─────────────────────────────────────────────────
-async function callGemini(modelId, payload, timeoutMs = 22000) {
+async function callGemini(modelId, payload, timeoutMs = 20000) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(KEY)}`
   const r = await fetch(url, {
     method: 'POST',
@@ -129,98 +128,6 @@ function addUsage(acc, meta) {
 function calcCost(usage, tier) {
   const p = PRICES[tier] || PRICES.flash
   return Math.round(((usage.inputTokens / 1e6) * p.in + (usage.outputTokens / 1e6) * p.out) * 1e6) / 1e6
-}
-
-// ── Mode 1: Gespreksbeurt (audio of tekst + echte Hypex tool-loop) ──────────
-async function handleTurn(body) {
-  const tier = body.model === 'pro' ? 'pro' : 'flash'
-  const modelId = MODELS[tier]
-  const history = Array.isArray(body.history) ? body.history.slice(-10) : []
-
-  const contents = []
-  for (const m of history) {
-    if (!m || (m.role !== 'user' && m.role !== 'model') || typeof m.text !== 'string' || !m.text.trim()) continue
-    contents.push({ role: m.role, parts: [{ text: m.text.trim() }] })
-  }
-  // Gemini verwacht dat de historie met een user-beurt begint
-  while (contents.length && contents[0].role !== 'user') contents.shift()
-
-  const userParts = []
-  if (body.audio && typeof body.audio.data === 'string' && body.audio.data.length > 20) {
-    const mimeType = String(body.audio.mimeType || 'audio/webm').split(';')[0]
-    userParts.push({ inlineData: { mimeType, data: body.audio.data } })
-    userParts.push({
-      text: (typeof body.text === 'string' && body.text.trim())
-        ? body.text.trim()
-        : 'Luister naar dit spraakbericht van Fachri en help hem als Jarvis. Als er niets verstaanbaars gezegd is, antwoord dan exact met [STILTE].',
-    })
-  } else if (typeof body.text === 'string' && body.text.trim()) {
-    userParts.push({ text: body.text.trim() })
-  } else {
-    throw Object.assign(new Error('Geen audio of tekst ontvangen'), { status: 400 })
-  }
-  contents.push({ role: 'user', parts: userParts })
-
-  const systemInstruction = { parts: [{ text: buildSystemPrompt(body.activeTab) }] }
-  const tools = [{ functionDeclarations: FUNCTION_DECLARATIONS }]
-  const usage = { inputTokens: 0, outputTokens: 0 }
-  const toolsUsed = []
-  let useThinkingConfig = /^gemini-3/i.test(modelId)
-
-  for (let round = 0; round < 6; round++) {
-    const generationConfig = { maxOutputTokens: 1024 }
-    if (useThinkingConfig) generationConfig.thinkingConfig = { thinkingLevel: 'low' }
-
-    let data
-    try {
-      data = await callGemini(modelId, { systemInstruction, contents, tools, generationConfig }, 20000)
-    } catch (e) {
-      // Mocht een custom env-model thinkingConfig niet ondersteunen, probeer eenmalig zonder
-      if (useThinkingConfig && e.status === 400 && /thinking/i.test(e.message)) {
-        useThinkingConfig = false
-        data = await callGemini(modelId, { systemInstruction, contents, tools, generationConfig: { maxOutputTokens: 1024 } }, 20000)
-      } else {
-        throw e
-      }
-    }
-    addUsage(usage, data.usageMetadata)
-
-    const cand = data?.candidates?.[0]
-    const content = cand?.content
-    const parts = Array.isArray(content?.parts) ? content.parts : []
-    const calls = parts.filter(p => p && p.functionCall)
-
-    if (!calls.length) {
-      const rawText = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim()
-      const silent = rawText === '[STILTE]' || !rawText
-      const reply = silent ? '' : cleanSpeechText(rawText)
-      return { reply, silent, toolsUsed, model: modelId, tier, usage: { ...usage, costUsd: calcCost(usage, tier) } }
-    }
-
-    // Bewaar exacte ruwe model-content (incl. thoughtSignature bij Gemini 3!)
-    contents.push(content)
-
-    const responses = await Promise.all(calls.map(async (part) => {
-      const { name, args } = part.functionCall
-      toolsUsed.push(name)
-      try {
-        const res = await mcp.callTool(name, args || {})
-        const compact = mcp.compactOut(res, name) ?? { ok: true }
-        const responseObj = (compact && typeof compact === 'object' && !Array.isArray(compact)) ? compact : { result: compact }
-        return { functionResponse: { name, response: responseObj } }
-      } catch (e) {
-        return { functionResponse: { name, response: { error: e.message || 'Tool-fout' } } }
-      }
-    }))
-
-    contents.push({ role: 'user', parts: responses })
-  }
-
-  return {
-    reply: 'Ik heb de gevraagde acties uitgevoerd, maar het werd een lange keten. Kijk even mee op het scherm.',
-    silent: false, toolsUsed, model: modelId, tier,
-    usage: { ...usage, costUsd: calcCost(usage, tier) },
-  }
 }
 
 function cleanSpeechText(s) {
@@ -254,23 +161,22 @@ function pcmToWav(pcmBuf, sampleRate = 24000, channels = 1, bitsPerSample = 16) 
   return Buffer.concat([header, pcmBuf])
 }
 
-// ── Mode 2: Tekst → Jarvis-stem (Gemini Native TTS) ─────────────────────────
-async function handleTts(body) {
-  const clean = cleanSpeechText(body.text).slice(0, 900)
-  if (!clean) throw Object.assign(new Error('Geen tekst voor spraak'), { status: 400 })
-  const voiceName = String(body.voice || 'Charon')
+// ── Tekst → Jarvis-stem (Gemini Native TTS) ─────────────────────────────────
+async function synthesizeTts(text, voice = 'Charon') {
+  const clean = cleanSpeechText(text).slice(0, 800)
+  if (!clean) return null
 
   const payload = {
     contents: [{
       parts: [{
-        text: `Spreek het volgende kort en natuurlijk uit in het Nederlands, met een kalme, scherpe, zelfverzekerde mannenstem (stijl: persoonlijke AI-assistent Jarvis):\n\n${clean}`,
+        text: `Spreek kort en natuurlijk uit in het Nederlands, kalme scherpe mannenstem (stijl Jarvis):\n\n${clean}`,
       }],
     }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
         voiceConfig: {
-          prebuiltVoiceConfig: { voiceName },
+          prebuiltVoiceConfig: { voiceName: String(voice || 'Charon') },
         },
       },
     },
@@ -279,7 +185,7 @@ async function handleTts(body) {
   let data = null, usedModel = null, lastErr = null
   for (const m of TTS_MODELS) {
     try {
-      data = await callGemini(m, payload, 18000)
+      data = await callGemini(m, payload, 12000)
       usedModel = m
       break
     } catch (e) {
@@ -315,6 +221,132 @@ async function handleTts(body) {
   }
 }
 
+// ── Mode 1: Gespreksbeurt (audio of tekst + Hypex tool-loop + optionele TTS) ─
+async function handleTurn(uid, body) {
+  const tier = body.model === 'pro' ? 'pro' : 'flash'
+  const modelId = MODELS[tier]
+  const wantTts = body.wantTts !== false
+  const history = Array.isArray(body.history) ? body.history.slice(-8) : []
+
+  // Laat verbonden apparaten (bv. pc-monitor) direct weten dat Jarvis nadenkt
+  live.broadcast(uid, { kind: 'jarvis', phase: 'thinking' }).catch(() => {})
+
+  const contents = []
+  for (const m of history) {
+    if (!m || (m.role !== 'user' && m.role !== 'model') || typeof m.text !== 'string' || !m.text.trim()) continue
+    contents.push({ role: m.role, parts: [{ text: m.text.trim() }] })
+  }
+  while (contents.length && contents[0].role !== 'user') contents.shift()
+
+  const userParts = []
+  if (body.audio && typeof body.audio.data === 'string' && body.audio.data.length > 20) {
+    const mimeType = String(body.audio.mimeType || 'audio/webm').split(';')[0]
+    userParts.push({ inlineData: { mimeType, data: body.audio.data } })
+    userParts.push({
+      text: (typeof body.text === 'string' && body.text.trim())
+        ? body.text.trim()
+        : 'Luister naar dit spraakbericht van Fachri en help hem als Jarvis. Als er niets verstaanbaars gezegd is, antwoord dan exact met [STILTE].',
+    })
+  } else if (typeof body.text === 'string' && body.text.trim()) {
+    userParts.push({ text: body.text.trim() })
+  } else {
+    live.broadcast(uid, { kind: 'jarvis', phase: 'idle' }).catch(() => {})
+    throw Object.assign(new Error('Geen audio of tekst ontvangen'), { status: 400 })
+  }
+  contents.push({ role: 'user', parts: userParts })
+
+  const systemInstruction = { parts: [{ text: buildSystemPrompt(body.activeTab) }] }
+  const tools = [{ functionDeclarations: FUNCTION_DECLARATIONS }]
+  const usage = { inputTokens: 0, outputTokens: 0 }
+  const toolsUsed = []
+  let useThinkingConfig = /^gemini-3/i.test(modelId)
+  const thinkingLevel = tier === 'pro' ? 'low' : 'minimal'
+
+  let reply = ''
+  let silent = true
+
+  for (let round = 0; round < 5; round++) {
+    const generationConfig = { maxOutputTokens: 700 }
+    if (useThinkingConfig) generationConfig.thinkingConfig = { thinkingLevel }
+
+    let data
+    try {
+      data = await callGemini(modelId, { systemInstruction, contents, tools, generationConfig }, 16000)
+    } catch (e) {
+      if (useThinkingConfig && e.status === 400 && /thinking/i.test(e.message)) {
+        useThinkingConfig = false
+        data = await callGemini(modelId, { systemInstruction, contents, tools, generationConfig: { maxOutputTokens: 700 } }, 16000)
+      } else {
+        live.broadcast(uid, { kind: 'jarvis', phase: 'idle' }).catch(() => {})
+        throw e
+      }
+    }
+    addUsage(usage, data.usageMetadata)
+
+    const cand = data?.candidates?.[0]
+    const content = cand?.content
+    const parts = Array.isArray(content?.parts) ? content.parts : []
+    const calls = parts.filter(p => p && p.functionCall)
+
+    if (!calls.length) {
+      const rawText = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim()
+      silent = rawText === '[STILTE]' || !rawText
+      reply = silent ? '' : cleanSpeechText(rawText)
+      break
+    }
+
+    // Bewaar exacte ruwe model-content (incl. thoughtSignature bij Gemini 3!)
+    contents.push(content)
+
+    const responses = await Promise.all(calls.map(async (part) => {
+      const { name, args } = part.functionCall
+      toolsUsed.push(name)
+      try {
+        const res = await mcp.callTool(name, args || {})
+        const compact = mcp.compactOut(res, name) ?? { ok: true }
+        const responseObj = (compact && typeof compact === 'object' && !Array.isArray(compact)) ? compact : { result: compact }
+        return { functionResponse: { name, response: responseObj } }
+      } catch (e) {
+        return { functionResponse: { name, response: { error: e.message || 'Tool-fout' } } }
+      }
+    }))
+
+    contents.push({ role: 'user', parts: responses })
+  }
+
+  if (silent) {
+    await live.broadcast(uid, { kind: 'jarvis', phase: 'idle' }).catch(() => {})
+    return { reply: '', silent: true, toolsUsed, model: modelId, tier, usage: { ...usage, costUsd: calcCost(usage, tier) } }
+  }
+
+  // Broadcast antwoord + tools direct naar alle schermen (pc-monitor werkt meteen bij, nog vóór TTS klaar is!)
+  const brainCost = calcCost(usage, tier)
+  await live.broadcast(uid, { kind: 'jarvis', phase: wantTts ? 'speaking' : 'idle', reply, tools: toolsUsed }).catch(() => {})
+
+  let audioBase64 = null, mimeType = null, ttsModel = null, ttsError = null, ttsCost = 0
+  if (wantTts) {
+    try {
+      const tts = await synthesizeTts(reply, body.voice || 'Charon')
+      if (tts) {
+        audioBase64 = tts.audioBase64
+        mimeType = tts.mimeType
+        ttsModel = tts.model
+        ttsCost = tts.usage?.costUsd || 0
+      }
+    } catch (e) {
+      console.warn('[jarvis] TTS mislukt:', e.message)
+      ttsError = e.message
+    }
+  }
+
+  const totalCost = Math.round((brainCost + ttsCost) * 1e6) / 1e6
+  return {
+    reply, silent: false, toolsUsed, model: modelId, tier,
+    audioBase64, mimeType, ttsModel, ttsError,
+    usage: { ...usage, costUsd: totalCost },
+  }
+}
+
 // ── HTTP Handler ────────────────────────────────────────────────────────────
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: HEADERS, body: '' }
@@ -324,9 +356,11 @@ exports.handler = async (event) => {
   const auth = event.headers.authorization || event.headers.Authorization || ''
   const token = auth.replace(/^Bearer\s+/i, '').trim()
   if (!token) return resp(401, { error: 'unauthorized' })
+  let uid = null
   try {
     const { data, error } = await supabase.auth.getUser(token)
     if (error || !data?.user || (data.user.email || '').toLowerCase() !== ADMIN) return resp(403, { error: 'forbidden' })
+    uid = data.user.id
   } catch {
     return resp(401, { error: 'unauthorized' })
   }
@@ -335,8 +369,8 @@ exports.handler = async (event) => {
   try { body = JSON.parse(event.body || '{}') } catch { return resp(400, { error: 'ongeldige json' }) }
 
   try {
-    if (body.mode === 'tts') return resp(200, await handleTts(body))
-    return resp(200, await handleTurn(body))
+    if (body.mode === 'tts') return resp(200, await synthesizeTts(body.text, body.voice))
+    return resp(200, await handleTurn(uid, body))
   } catch (e) {
     console.error('[jarvis]', e.status || 500, e.message)
     return resp(e.status && e.status >= 400 && e.status < 600 ? e.status : 500, { error: e.message || 'Jarvis-fout' })

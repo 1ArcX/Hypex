@@ -16,13 +16,15 @@ export const useLiveStore = create((set, get) => ({
   toasts: [],                    // [{ id, text, sub }]
   pulse: 0,                      // telt op bij elk seintje (orb licht op)
   show: null,                    // laatste 'show' { view, date, range, id, item_type, at }
+  jarvis: { phase: 'idle', reply: '', tools: [], at: 0 }, // live status/antwoord van Jarvis (ook vanaf ander apparaat)
   setOn: (on) => { try { localStorage.setItem(KEY, on ? '1' : '0') } catch {} set({ on }) },
   toggle: () => get().setOn(!get().on),
   setStatus: (status) => set({ status }),
   bump: () => set(s => ({ pulse: s.pulse + 1 })),
   addLog: (text) => set(s => ({ log: [{ at: Date.now(), text }, ...s.log].slice(0, 30) })),
+  setJarvis: (patch) => set(s => ({ jarvis: { ...s.jarvis, ...patch, at: Date.now() } })),
   setTopic: ({ title, points, clear }) => set(s => clear
-    ? { topic: { title: '', points: [] }, log: [] }
+    ? { topic: { title: '', points: [] }, log: [], jarvis: { phase: 'idle', reply: '', tools: [], at: 0 } }
     : { topic: { title: title !== undefined ? title : s.topic.title, points: points !== undefined ? points : s.topic.points } }),
   toast: (text, sub) => {
     const id = ++toastId
