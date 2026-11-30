@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 67,
+    date: '2026-11-30',
+    title: 'Jarvis kent je hele planning',
+    items: [
+      { area: 'app', text: "Jarvis weet bij het bellen per dag alles wat je hebt: lessen, werk, taken en routines, op volgorde van tijd, voor vandaag en de komende 6 dagen. Vraag je \"wat heb ik daarna?\", dan noemt hij ook koken, boodschappen of de was." },
+      { area: 'app', text: "Lessen noemt Jarvis bij de vaknaam, zoals Embedded Systems Project, en hij verzint geen betekenis meer bij codes als LTC of TUT." },
+    ],
+  },
+  {
     id: 66,
     date: '2026-11-30',
     title: 'Jarvis verstaat Nederlands',

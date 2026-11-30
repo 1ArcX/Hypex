@@ -526,46 +526,81 @@ async function createEphemeralToken() {
   throw lastErr || new Error('Kon geen Live sessietoken aanmaken')
 }
 
-// Compacte Nederlandse samenvatting (~350 tokens i.p.v. ~3.000 tokens ruwe JSON!)
+// ── Snapshot: per dag één tijdlijn met agenda (lessen/werk), taken én routines ──
+// Eerder stond hier alleen de agenda (titels afgekapt op 28 tekens) en geen taken/routines,
+// waardoor Jarvis bij "wat heb ik daarna?" ging verzinnen.
+const WD = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za']
+const PART_AT = { ochtend: '08:00', middag: '12:00', avond: '17:00' }
+const hmOf = (stamp) => (typeof stamp === 'string' && stamp.length >= 16 ? stamp.slice(11, 16) : '')
+
+function dayLabel(iso, anchors) {
+  const d = new Date(iso + 'T12:00:00Z')
+  const base = `${WD[d.getUTCDay()]} ${d.getUTCDate()}-${d.getUTCMonth() + 1}`
+  if (iso === anchors.today) return `VANDAAG (${base})`
+  if (iso === anchors.tomorrow) return `MORGEN (${base})`
+  return base
+}
+
+// MyX-lessen heten "EMBSYP04-CO-TUT"; de beschrijving bevat de vaknaam ("… ESE S1b Embedded Systems Project").
+// Zelfde regel als src/utils/eventTitle.js. Code blijft erachter staan, Jarvis mag hem niet "vertalen".
+function readableTitle(e) {
+  const title = String(e.title || '').trim()
+  const desc = String(e.description || '').trim()
+  if (!title || !desc.startsWith(title)) return title
+  const name = desc.slice(title.length).trim().replace(/^[A-Z]{2,6}\s+S\d+[a-z]?\s+/, '').trim()
+  return name && name !== title ? `${name} [${title}]` : title
+}
+
+// Eén dag uit get_today → regels in tijdvolgorde
+function dayTimeline(day) {
+  const rows = []
+  for (const e of day.agenda || []) {
+    if (e.hidden) continue
+    const when = e.all_day ? 'hele dag' : `${hmOf(e.start)}-${hmOf(e.end)}`
+    const extra = [e.type, e.location ? `@ ${shortDesc(e.location, 30)}` : '', e.leave_at ? `vertrek ${e.leave_at}` : ''].filter(Boolean).join(', ')
+    rows.push({ at: e.all_day ? '00:00' : hmOf(e.start), text: `${when} ${shortDesc(readableTitle(e), 70)} (afspraak${extra ? ', ' + extra : ''})` })
+  }
+  const tasks = Object.values(day.tasks?.by_daypart || {}).flat()
+  for (const t of tasks) {
+    const when = t.time ? `${t.time}-${t.end_time}` : (t.daypart || 'geen tijd')
+    rows.push({ at: t.time || PART_AT[t.daypart] || '23:00', text: `${when} ${shortDesc(t.title, 60)} (taak${t.priority === 'urgent' ? ', urgent' : ''})` })
+  }
+  for (const r of day.tasks?.routines || []) {
+    const when = r.time ? `${r.time}-${r.end_time}` : (r.daypart || 'geen tijd')
+    rows.push({ at: r.time || PART_AT[r.daypart] || '23:00', text: `${when} ${shortDesc(r.title, 60)} (routine${r.done ? ', al gedaan' : ''})` })
+  }
+  rows.sort((a, b) => a.at.localeCompare(b.at))
+  return rows.map(r => `  - ${r.text}`)
+}
+
 async function fetchLiveSnapshotText(anchors) {
-  const [today, week, workNext, money] = await Promise.all([
-    mcp.callTool('get_today', {}).catch(() => null),
-    mcp.callTool('list_agenda', { from: anchors.today, to: anchors.thisSun }).catch(() => null),
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => shiftDate(anchors.today, i))
+  const [dayData, workNext, money] = await Promise.all([
+    Promise.all(days.map(d => mcp.callTool('get_today', { date: d }).catch(() => null))),
     mcp.callTool('get_work_hours', { period: 'week', date: anchors.nextMon }).catch(() => null),
     mcp.callTool('get_overview', {}).catch(() => null),
   ])
 
   const lines = []
+  const today = dayData[0]
   if (today) {
-    // by_daypart bevat alle open eenmalige taken van vandaag (urgente zitten daar ook in)
-    const openN = Object.values(today.tasks?.by_daypart || {}).reduce((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0)
-    const urgentN = today.tasks?.urgent?.length || 0
     const lateN = today.tasks?.overdue?.length || 0
     const n = today.next
     const startHM = n && Number.isFinite(n.starts_in_min)
       ? new Date(Date.now() + n.starts_in_min * 60000).toLocaleTimeString('nl-NL', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
       : ''
     const nextIt = n ? `${n.title || ''}${startHM ? ` om ${startHM}` : ''}${n.leave_at ? `, vertrek ${n.leave_at}` : ''}` : 'geen'
-    lines.push(`Vandaag: ${openN} open taken (${urgentN} urgent), ${lateN} te laat, volgende afspraak: ${nextIt}.`)
+    lines.push(`Nu ${today.now || ''}. Volgende afspraak: ${nextIt}. Te laat: ${lateN ? today.tasks.overdue.map(t => shortDesc(t.title, 40)).join(', ') : 'niets'}. Zonder datum: ${today.tasks?.unplanned_count || 0} taken.`)
   }
-  const agendaItems = Array.isArray(week?.items) ? week.items : (Array.isArray(week) ? week : [])
-  if (agendaItems.length) {
-    const byDay = {}
-    for (const it of agendaItems) {
-      const d = it.date || (typeof it.start === 'string' ? it.start.slice(0, 10) : '')
-      if (!d) continue
-      const t = typeof it.start === 'string' && it.start.length >= 16 ? it.start.slice(11, 16) : (it.time || '')
-      ;(byDay[d] ||= []).push(`${t ? t + ' ' : ''}${shortDesc(it.title || it.name, 28)}`)
-    }
-    const dayLines = Object.entries(byDay).sort().slice(0, 7).map(([d, arr]) => `${d}: ${arr.slice(0, 5).join(', ')}`)
-    if (dayLines.length) lines.push(`Agenda deze week:\n${dayLines.join('\n')}`)
-  }
+  lines.push('PLANNING PER DAG (afspraken, taken en routines in tijdvolgorde):')
+  dayData.forEach((d, i) => {
+    if (!d) { lines.push(`${dayLabel(days[i], anchors)}: (kon niet laden, gebruik get_today)`); return }
+    const tl = dayTimeline(d)
+    lines.push(`${dayLabel(days[i], anchors)}:${tl.length ? '\n' + tl.join('\n') : ' niets gepland'}`)
+  })
   if (workNext) {
     const prevH = workNext.previous?.total_hours ?? 0
-    const nextDays = Array.isArray(workNext.days)
-      ? workNext.days.map(d => `${d.date} (${(d.shifts || []).map(s => `${s.start}-${s.end}`).join(', ') || d.hours + 'u'})`).join('; ')
-      : ''
-    lines.push(`Werkuren: deze week ${prevH}u; volgende week (${anchors.nextMon}..${anchors.nextSun}) ${workNext.total || workNext.total_hours + 'u'} (${workNext.shifts || 0} diensten${nextDays ? ': ' + nextDays : ''}).`)
+    lines.push(`Werkuren: deze week ${prevH}u; volgende week (${anchors.nextMon} t/m ${anchors.nextSun}) ${workNext.total_hours ?? 0}u in ${workNext.shifts || 0} diensten.`)
   }
   if (money) {
     const rem = money.remaining ?? money.left ?? money.budget_remaining
@@ -576,7 +611,7 @@ async function fetchLiveSnapshotText(anchors) {
     if (spent !== undefined && bud !== undefined) parts.push(`uitgegeven €${spent}/€${bud}`)
     if (parts.length) lines.push(`Geld deze maand: ${parts.join(', ')}.`)
   }
-  return lines.join('\n').slice(0, 2200)
+  return lines.join('\n').slice(0, 6000)
 }
 
 async function handleLiveSession(uid, body) {
@@ -599,7 +634,10 @@ async function handleLiveSession(uid, body) {
     `Nu: ${weekday} (${date}), ${time}. ${tabLine}`,
     `Kalender-ankers: vandaag=${anchors.today}, morgen=${anchors.tomorrow}, deze week=${anchors.thisMon} t/m ${anchors.thisSun}, volgende week=${anchors.nextMon} t/m ${anchors.nextSun}.`,
     `Regels:`,
-    `- Beantwoord vragen over vandaag, deze week, werkuren of maandbudget direct uit de snapshot hieronder (zonder onnodige data-tools).`,
+    `- De snapshot hieronder bevat per dag (vandaag t/m 6 dagen verder) ALLE afspraken, taken en routines in tijdvolgorde. Beantwoord vragen als "wat heb ik morgen" of "wat heb ik daarna" daaruit: noem alles van die dag, niet alleen de lessen, en bij "daarna" wat ná het laatst genoemde item komt.`,
+    `- Noem titels zoals ze in de snapshot of in een tool-resultaat staan. Verzin NOOIT items, tijden of omschrijvingen. Staat iets er niet in, of gaat het over een dag verder weg, roep dan get_today met date aan.`,
+    `- Lessen staan als "Vaknaam [CODE]". Noem de vaknaam; leg codes als TUT/LTC/PRJ/WC nooit uit en vertaal ze niet.`,
+    `- Na een wijziging (taak aangemaakt/verplaatst) is de snapshot verouderd: gebruik dan get_today voor die dag.`,
     `- Roep altijd hypex_show aan zodat het scherm (ook de pc-monitor) live meespringt!`,
     `- BELANGRIJK bij agenda/volgende week: geef ALTIJD date mee in hypex_show (bv. voor volgende week date="${anchors.nextMon}") zodat de agenda echt naar die week springt! Voor werkdagen/werkuren geef je ook type="Werk" mee.`,
     `- Vraag bij verwijderen of budgetwijzigingen eerst kort bevestiging.`,
@@ -703,4 +741,4 @@ exports.handler = async (event) => {
   }
 }
 
-exports._internal = { toGeminiSchema, FUNCTION_DECLARATIONS, LIVE_FUNCTION_DECLARATIONS, pcmToWav, cleanSpeechText, weekAnchors }
+exports._internal = { dayTimeline, dayLabel, toGeminiSchema, FUNCTION_DECLARATIONS, LIVE_FUNCTION_DECLARATIONS, pcmToWav, cleanSpeechText, weekAnchors }
