@@ -232,7 +232,7 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
                 <span>JARVIS</span>
                 {jarvis.lastTiming && (
                   <span style={{ opacity: 0.72, letterSpacing: '0.03em' }} title={jarvis.lastTiming.cloudErr || jarvis.lastTiming.ttsModel || ''}>
-                    {(jarvis.lastTiming.brainMs / 1000).toFixed(1)}s + {(jarvis.lastTiming.ttsMs / 1000).toFixed(1)}s · {jarvis.lastTiming.rounds}r · {/Chirp3/i.test(jarvis.lastTiming.ttsModel || '') ? 'Chirp3' : (jarvis.lastTiming.cloudErr ? `TTS ${jarvis.lastTiming.cloudErr.split(':')[0]}` : 'GemTTS')}
+                    {(jarvis.lastTiming.brainMs / 1000).toFixed(1)}s + {(jarvis.lastTiming.ttsMs / 1000).toFixed(1)}s · {jarvis.lastTiming.rounds}r
                   </span>
                 )}
               </div>

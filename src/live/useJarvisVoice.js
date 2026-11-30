@@ -15,10 +15,10 @@ const MUTE_KEY = 'hypex_jarvis_muted'
 const SPEND_PREFIX = 'hypex_jarvis_spend_'
 const MONTHLY_CAP_USD = 8.50
 
-const SPEECH_THRESHOLD = 0.026   // RMS waarboven we spraak herkennen
-const SILENCE_THRESHOLD = 0.019  // RMS waaronder we stilte tellen
-const SPEECH_MIN_MS = 120        // minimale spraakduur voordat stilte mag stoppen
-const SILENCE_STOP_MS = 650      // vlotte stiltedetectie → direct versturen
+const SPEECH_THRESHOLD = 0.016   // RMS waarboven we spraak herkennen (ook als telefoon iets verder weg ligt)
+const SILENCE_THRESHOLD = 0.011  // RMS waaronder we stilte tellen
+const SPEECH_MIN_MS = 100        // minimale spraakduur voordat stilte mag stoppen
+const SILENCE_STOP_MS = 1000     // natuurlijke pauzeruimte (1 s) → daarna direct versturen
 const IDLE_TIMEOUT_MS = 16000    // in handsfree: na 16 s stilte microfoon netjes uit
 const MAX_RECORD_MS = 45000      // maximale opnamelengte per beurt
 
@@ -229,6 +229,8 @@ export function useJarvisVoice({ activePage } = {}) {
 
     setError('')
     setPhase('thinking')
+    // Geef op iOS de microfoon direct vrij vóórdat audio straks gaat afspelen (voorkomt gedempte stream op beurt 2!)
+    releaseMic()
     const ac = new AbortController()
     abortRef.current = ac
 
@@ -254,6 +256,7 @@ export function useJarvisVoice({ activePage } = {}) {
         if (fromHandsfree && handsfreeRef.current && silentStreakRef.current < 2) {
           startListeningRef.current?.(true)
         } else {
+          if (!fromHandsfree) setError('Niets verstaan — tik nog een keer en spreek duidelijk in.')
           setPhase('idle')
           releaseMic()
         }
@@ -306,20 +309,20 @@ export function useJarvisVoice({ activePage } = {}) {
       return
     }
 
-    let stream = streamRef.current
-    if (!stream || stream.getTracks().every(t => t.readyState !== 'live')) {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        })
-        streamRef.current = stream
-      } catch {
-        setError('Geen microfoontoegang. Sta de microfoon toe in je browser.')
-        setPhase('idle')
-        return
-      }
+    // Altijd eerst oude mic loslaten en een verse stream openen (cruciaal op iOS Safari na audio-playback!)
+    releaseMic()
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
+      streamRef.current = stream
+    } catch {
+      setError('Geen microfoontoegang. Sta de microfoon toe in je browser.')
+      setPhase('idle')
+      return
     }
-    if (unmountedRef.current) return
+    if (unmountedRef.current) { releaseMic(); return }
 
     const mimeType = pickMime()
     let rec
@@ -350,7 +353,8 @@ export function useJarvisVoice({ activePage } = {}) {
         return
       }
       const blob = new Blob(chunks, { type: rec.mimeType || mimeType || 'audio/webm' })
-      if (blob.size < 900) {
+      if (blob.size < 400) {
+        if (!fromHandsfree) setError('Opname was te kort — tik en spreek even in.')
         setPhase('idle')
         releaseMic()
         return
@@ -411,7 +415,9 @@ export function useJarvisVoice({ activePage } = {}) {
     } catch {}
 
     setPhase('listening')
-    rec.start(200)
+    // Op iOS (audio/mp4) zonder timeslice starten zodat Safari één geldig, compleet audiobestand oplevert
+    if (/mp4|aac/i.test(rec.mimeType || mimeType || '')) rec.start()
+    else rec.start(250)
   }, [releaseMic, sendTurn, stopMeter, stopPlayback, unlockAudio])
 
   startListeningRef.current = startListening
