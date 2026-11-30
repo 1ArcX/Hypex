@@ -585,7 +585,7 @@ async function handleLiveSession(uid, body) {
   const tabLine = body.activeTab ? `Open scherm: ${body.activeTab}.` : ''
 
   const systemPrompt = [
-    `Je bent Jarvis, Fachri's snelle spraakassistent in Hypex. Spreek kort, natuurlijk en scherp Nederlands (1-2 zinnen, geen opsommingen).`,
+    `Je bent Jarvis, Fachri's snelle spraakassistent in Hypex. Spreek UITSLUITEND natuurlijk, kort en scherp Nederlands (nl-NL) — nooit Duits of Engels (1-2 zinnen, geen opsommingen).`,
     `Nu: ${weekday} (${date}), ${time}. ${tabLine}`,
     `Kalender-ankers: vandaag=${anchors.today}, morgen=${anchors.tomorrow}, deze week=${anchors.thisMon} t/m ${anchors.thisSun}, volgende week=${anchors.nextMon} t/m ${anchors.nextSun}.`,
     `Regels:`,
