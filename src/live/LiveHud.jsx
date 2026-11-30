@@ -164,10 +164,11 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
             <button type="button" className="hl-icon" onClick={() => { jarvis.stopAll(); onClose() }} aria-label="Live-modus uit" title="Live-modus uit (Ctrl + J)"><X size={15} /></button>
           </div>
 
-          {/* Modelkeuze (Flash / Pro) + Handsfree + maandteller */}
+          {/* Modelkeuze (Snel / 3-Flash / Pro) + Handsfree + maandteller */}
           <div className="hl-controls">
             <div className="hl-seg" role="group" aria-label="Model">
-              <button type="button" className={jarvis.model === 'flash' ? 'is-on' : ''} onClick={() => jarvis.setModel('flash')} title="Gemini 3 Flash (snel & zuinig)">Flash</button>
+              <button type="button" className={jarvis.model === 'fast' ? 'is-on' : ''} onClick={() => jarvis.setModel('fast')} title="Gemini 2.5 Flash (razendsnel, 0 thinking)">Snel</button>
+              <button type="button" className={jarvis.model === 'flash' ? 'is-on' : ''} onClick={() => jarvis.setModel('flash')} title="Gemini 3 Flash (slimmer)">3-Flash</button>
               <button type="button" className={jarvis.model === 'pro' ? 'is-on' : ''} onClick={() => jarvis.setModel('pro')} title="Gemini 3.1 Pro (slimst)">Pro</button>
             </div>
             <button
@@ -227,7 +228,14 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
 
           {lastReply && (
             <section className="hl-sec">
-              <div className="hl-mono">JARVIS</div>
+              <div className="hl-mono" style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                <span>JARVIS</span>
+                {jarvis.lastTiming && (
+                  <span style={{ opacity: 0.72, letterSpacing: '0.03em' }} title={jarvis.lastTiming.cloudErr || jarvis.lastTiming.ttsModel || ''}>
+                    {(jarvis.lastTiming.brainMs / 1000).toFixed(1)}s + {(jarvis.lastTiming.ttsMs / 1000).toFixed(1)}s · {jarvis.lastTiming.rounds}r · {/Chirp3/i.test(jarvis.lastTiming.ttsModel || '') ? 'Chirp3' : (jarvis.lastTiming.cloudErr ? `TTS ${jarvis.lastTiming.cloudErr.split(':')[0]}` : 'GemTTS')}
+                  </span>
+                )}
+              </div>
               <div className="hl-reply">{lastReply.text}</div>
               {lastReply.tools?.length > 0 && (
                 <div className="hl-tools">
