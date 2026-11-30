@@ -18,7 +18,7 @@ const MONTHLY_CAP_USD = 8.50
 const SPEECH_THRESHOLD = 0.022   // RMS waarboven we spraak herkennen
 const SILENCE_THRESHOLD = 0.015  // RMS waaronder we stilte tellen
 const SPEECH_MIN_MS = 120        // minimale spraakduur voordat stilte mag stoppen
-const SILENCE_STOP_MS = 850      // snelle stiltedetectie → direct versturen
+const SILENCE_STOP_MS = 650      // vlotte stiltedetectie → direct versturen
 const IDLE_TIMEOUT_MS = 16000    // in handsfree: na 16 s stilte microfoon netjes uit
 const MAX_RECORD_MS = 45000      // maximale opnamelengte per beurt
 

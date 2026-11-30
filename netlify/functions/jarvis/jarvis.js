@@ -42,7 +42,12 @@ const resp = (code, body) => ({ statusCode: code, headers: HEADERS, body: JSON.s
 // ── JSON Schema (MCP) → Gemini OpenAPI Schema ───────────────────────────────
 const TYPE_MAP = { object: 'OBJECT', string: 'STRING', number: 'NUMBER', integer: 'INTEGER', boolean: 'BOOLEAN', array: 'ARRAY' }
 
-function toGeminiSchema(node) {
+function shortDesc(s, max = 95) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim()
+  return t.length > max ? t.slice(0, max - 1) + '…' : t
+}
+
+function toGeminiSchema(node, isRoot = false) {
   if (!node || typeof node !== 'object') return { type: 'STRING' }
   let rawType = node.type
   if (Array.isArray(rawType)) {
@@ -50,7 +55,7 @@ function toGeminiSchema(node) {
   }
   const type = TYPE_MAP[String(rawType || '').toLowerCase()] || (node.properties ? 'OBJECT' : node.items ? 'ARRAY' : 'STRING')
   const out = { type }
-  if (node.description) out.description = String(node.description)
+  if (node.description && !isRoot) out.description = shortDesc(node.description, 70)
   if (Array.isArray(node.enum) && node.enum.length) out.enum = node.enum.map(String)
   if (type === 'ARRAY') out.items = toGeminiSchema(node.items || { type: 'string' })
   if (type === 'OBJECT' && node.properties && typeof node.properties === 'object') {
@@ -68,8 +73,8 @@ function toGeminiSchema(node) {
 }
 
 const FUNCTION_DECLARATIONS = mcp.TOOLS.map(t => {
-  const decl = { name: t.name, description: t.description || t.name }
-  const params = t.inputSchema ? toGeminiSchema(t.inputSchema) : null
+  const decl = { name: t.name, description: shortDesc(t.description || t.name, t.name === 'hypex_show' ? 220 : 105) }
+  const params = t.inputSchema ? toGeminiSchema(t.inputSchema, true) : null
   if (params && params.properties && Object.keys(params.properties).length) decl.parameters = params
   return decl
 })
@@ -162,16 +167,15 @@ function pcmToWav(pcmBuf, sampleRate = 24000, channels = 1, bitsPerSample = 16) 
 }
 
 // ── Tekst → Jarvis-stem (Gemini Native TTS) ─────────────────────────────────
+let cachedTtsModel = null
+
 async function synthesizeTts(text, voice = 'Charon') {
-  const clean = cleanSpeechText(text).slice(0, 800)
+  const clean = cleanSpeechText(text).slice(0, 600)
   if (!clean) return null
 
+  // Alleen de gesproken tekst in contents (anders leest Gemini TTS een instructie-zin hardop mee!)
   const payload = {
-    contents: [{
-      parts: [{
-        text: `Spreek kort en natuurlijk uit in het Nederlands, kalme scherpe mannenstem (stijl Jarvis):\n\n${clean}`,
-      }],
-    }],
+    contents: [{ parts: [{ text: clean }] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
       speechConfig: {
@@ -182,11 +186,13 @@ async function synthesizeTts(text, voice = 'Charon') {
     },
   }
 
+  const order = cachedTtsModel ? [cachedTtsModel, ...TTS_MODELS.filter(m => m !== cachedTtsModel)] : TTS_MODELS
   let data = null, usedModel = null, lastErr = null
-  for (const m of TTS_MODELS) {
+  for (const m of order) {
     try {
       data = await callGemini(m, payload, 12000)
       usedModel = m
+      cachedTtsModel = m
       break
     } catch (e) {
       lastErr = e
