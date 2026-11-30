@@ -717,7 +717,10 @@ exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: HEADERS, body: '' }
   if (!TOKEN) return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ error: 'GELD_MCP_TOKEN niet ingesteld' }) }
   const fromPath = (event.path || '').split('/').filter(Boolean).pop()
-  const key = (event.queryStringParameters || {}).key || fromPath
+  // Token mag ook als header (claude.ai "Request headers": Authorization: Bearer <token> of X-Api-Key)
+  const h = event.headers || {}
+  const fromHeader = String(h.authorization || h.Authorization || '').replace(/^Bearer\s+/i, '').trim() || String(h['x-api-key'] || '').trim()
+  const key = (event.queryStringParameters || {}).key || (fromHeader === TOKEN ? fromHeader : '') || fromPath
   if (key !== TOKEN) return { statusCode: 401, headers: HEADERS, body: JSON.stringify({ error: 'unauthorized' }) }
   // Geen server-naar-client stream: GET/DELETE niet ondersteund (spec staat 405 toe)
   if (event.httpMethod !== 'POST') return { statusCode: 405, headers: { ...HEADERS, allow: 'POST, OPTIONS' }, body: '' }
