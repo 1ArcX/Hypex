@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 68,
+    date: '2026-11-30',
+    title: 'Claude-spraak veel zuiniger',
+    items: [
+      { area: 'app', text: "Er is een spraakversie van de Hypex-connector voor Claude. Die kan alles wat de gewone versie kan, maar kost per zin ongeveer vier keer minder van je limiet, zodat je veel langer met Claude kunt praten." },
+      { area: 'app', text: "In de spraakversie doet Claude kleine dingen waar je duidelijk om vraagt meteen, zoals een taak toevoegen of afvinken. Alleen bij verwijderen of geldzaken vraagt hij eerst of het goed is." },
+    ],
+  },
+  {
     id: 67,
     date: '2026-11-30',
     title: 'Jarvis kent je hele planning',
