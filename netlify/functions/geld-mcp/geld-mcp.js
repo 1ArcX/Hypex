@@ -13,6 +13,7 @@ const { createClient } = require('@supabase/supabase-js')
 const { processTransaction, unlinkExpense, atmCounterparty, normalizeCounterparty, rebaseManual } = require('../bank/bankCore')
 const planner = require('./planner') // agenda, werkuren, taken, notities (Hypex-connector)
 const study = require('./study') // Focus (vakken, studiesessies) + Recap
+const live = require('./live') // Hypex Live: seintjes naar de geopende app (Realtime)
 const recurring = require('./recurring') // terugkerend inkomen invullen (knop "Invullen" in Inkomsten & sparen)
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
@@ -408,6 +409,13 @@ async function updateSavingsAccount(uid, args) {
 
 async function callTool(name, args = {}) {
   const uid = await userId()
+  if (live.NAMES.has(name)) return live.callTool(uid, name, args)
+  const result = await callToolInner(uid, name, args)
+  await live.afterTool(uid, name, args, result) // wijziging meteen in de app tonen
+  return result
+}
+
+async function callToolInner(uid, name, args) {
   if (planner.NAMES.has(name)) return planner.callTool(supabase, uid, name, args)
   if (study.NAMES.has(name)) return study.callTool(supabase, uid, name, args)
   if (name === 'get_overview') return overview(uid, args.month)
@@ -616,10 +624,12 @@ const GELD_INSTRUCTIONS = 'Geld-app van Fachri (Hypex Dash). Bedragen in euro. G
   'Vraag bevestiging voordat je transacties verwijdert, budgetten wijzigt, banktransacties verwerkt of vaste inkomsten invult/terugdraait.'
 const INSTRUCTIONS = `${planner.INSTRUCTIONS}
 
+${live.INSTRUCTIONS}
+
 ${study.INSTRUCTIONS}
 
 ${GELD_INSTRUCTIONS}`
-const ALL_TOOLS = [...planner.TOOLS, ...study.TOOLS, ...TOOLS]
+const ALL_TOOLS = [...planner.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
 
 async function handleMessage(msg) {
   const { id, method, params } = msg || {}

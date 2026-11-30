@@ -1,3 +1,4 @@
+import { useLiveStore } from '../live/liveStore'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { supabase } from '../supabaseClient'
 import { Plus, ChevronLeft, ChevronRight, X, Repeat } from 'lucide-react'
@@ -164,6 +165,17 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
   const HOUR_H = isMobile ? BASE_HOUR_H : hourHeight(vp.h - (railBelow ? 250 : 0))
   const quarterSlots = HOUR_H >= 96
   const [current, setCurrent] = useState(initialDate || new Date())
+  // Hypex Live: Claude laat een dag/week zien → daarheen en die dag kort uitlichten (scan-effect, .hl-day)
+  const liveShow = useLiveStore(s => s.show)
+  const [liveDay, setLiveDay] = useState(null)
+  useEffect(() => {
+    if (!liveShow || liveShow.view !== 'agenda' || !liveShow.date || Date.now() - liveShow.at > 6000) return
+    setCurrent(new Date(liveShow.date + 'T12:00'))
+    if (!isMobile) setView(liveShow.range === 'week' ? 'week' : 'day')
+    setLiveDay({ ds: liveShow.date, at: liveShow.at })
+    const t = setTimeout(() => setLiveDay(null), 8200)
+    return () => clearTimeout(t)
+  }, [liveShow?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const [events, setEvents] = useState([])
   // Versleepte taken meteen op hun nieuwe plek tonen; na het verversen van de takenlijst valt dit weg
   const [taskPatch, setTaskPatch] = useState({})
@@ -711,8 +723,16 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
     gridDaysRef.current = days
     const tgt = drag ? dropTarget(drag.item, drag) : null
 
+    const liveIdx = liveDay ? days.findIndex(d => toDateStr(d) === liveDay.ds) : -1
+
     return (
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0, position: 'relative' }}>
+        {liveIdx >= 0 && (
+          <div key={liveDay.at} className="hl-day" aria-hidden="true"
+            style={{ left: `calc(${TIME_COL}px + (100% - ${TIME_COL}px) * ${liveIdx} / ${N})`, width: `calc((100% - ${TIME_COL}px) / ${N})` }}>
+            <span className="hl-day-label">LIVE</span>
+          </div>
+        )}
 
         {/* Day header row */}
         {!hideHeader && (

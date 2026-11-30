@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 58,
+    date: '2026-11-30',
+    title: 'Hypex Live',
+    items: [
+      { area: 'app', text: "Nieuw: Hypex Live. Zet het aan met Ctrl + J of de knop Live in de navigatie. Er komt een futuristische laag over Hypex: een orb, een paneel met het onderwerp, de belangrijkste punten en een logboek, en meldingen." },
+      { area: 'app', text: "Praat je in de Claude-app met Claude, dan laat Hypex live zien waar jullie het over hebben. Hypex springt naar de dag in de agenda en licht die op, of opent de taak, notitie of het geld-overzicht." },
+      { area: 'app', text: "Wat Claude toevoegt of aanpast staat binnen een seconde op je scherm, ook als Live-modus uit staat. Je hoeft niet meer tot 5 minuten te wachten." },
+    ],
+  },
+  {
     id: 57,
     date: '2026-11-30',
     title: 'Geld verbergen, Pomodoro-kaart weg',
