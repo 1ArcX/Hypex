@@ -1,0 +1,61 @@
+import { useEffect, useRef } from 'react'
+import { supabase } from '../supabaseClient'
+import { useLiveStore, AREA_LABEL, ACTION_LABEL } from './liveStore'
+
+/**
+ * Luistert naar het privé Realtime-kanaal `hypex-live:<userId>` waar de Hypex-connector (Claude) naartoe zendt
+ * (netlify/functions/geld-mcp/live.js). Altijd actief na inloggen, zodat wijzigingen van Claude meteen zichtbaar
+ * zijn; rondspringen (onShow) alleen in Live-modus.
+ * handlers: { refresh(area), onShow(show), onChangeShow(change) }
+ */
+export function useHypexLive(userId, handlers) {
+  const ref = useRef(handlers)
+  ref.current = handlers
+
+  useEffect(() => {
+    if (!userId) return
+    const st = useLiveStore.getState()
+    st.setStatus('connecting')
+    let channel = null, cancelled = false
+
+    const handle = (p) => {
+      const s = useLiveStore.getState()
+      if (!p || typeof p !== 'object') return
+      s.bump()
+      if (p.kind === 'changed') {
+        ref.current?.refresh?.(p.area)
+        const what = `${AREA_LABEL[p.area] || 'Item'} ${ACTION_LABEL[p.action] || 'aangepast'}`
+        const title = p.item?.title ? `: ${p.item.title}` : ''
+        s.addLog(`${what}${title}`)
+        if (s.on) {
+          s.toast(`${what}${title}`, p.item?.date ? new Date(p.item.date + 'T12:00').toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' }) : '')
+          ref.current?.onChangeShow?.(p)
+        }
+      } else if (p.kind === 'topic') {
+        s.setTopic(p)
+        if (p.log) s.addLog(p.log)
+      } else if (p.kind === 'show') {
+        if (!s.on) return
+        s.setShow(p)
+        ref.current?.onShow?.(p)
+      }
+    }
+
+    ;(async () => {
+      try { await supabase.realtime.setAuth() } catch {}
+      if (cancelled) return
+      channel = supabase.channel(`hypex-live:${userId}`, { config: { private: true } })
+      channel
+        .on('broadcast', { event: 'live' }, ({ payload }) => handle(payload))
+        .subscribe((status, err) => {
+          if (status === 'SUBSCRIBED') useLiveStore.getState().setStatus('connected')
+          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            if (err) console.warn('[live]', status, err.message)
+            useLiveStore.getState().setStatus('error')
+          } else if (status === 'CLOSED') useLiveStore.getState().setStatus('off')
+        })
+    })()
+
+    return () => { cancelled = true; if (channel) supabase.removeChannel(channel); useLiveStore.getState().setStatus('off') }
+  }, [userId])
+}

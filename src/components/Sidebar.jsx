@@ -2,6 +2,7 @@ import React from 'react'
 import { Home, Timer, Calendar, GraduationCap, CheckSquare, Flame, FileText, Briefcase, Settings, Shield, LogOut, RefreshCw, BarChart2, Dumbbell, Wallet, Search, NotebookPen } from 'lucide-react'
 import VersionChecker from './VersionChecker'
 import { CountBadge, Pill } from './ui'
+import { LiveOrb } from '../live/LiveHud'
 
 const NAV_ITEMS = [
   { id: 'dashboard',    Icon: Home,           label: 'Dashboard'    },
@@ -27,6 +28,7 @@ export default function Sidebar({
   onShowSettings, onShowAdmin, onLogout, onOpenSearch,
   syncing, syncFlash, updateAvailable, hasLevelUp, hasActiveGymWorkout, hasActivePomo, recapDue,
   overdueCount = 0,
+  liveOn = false, onToggleLive,
   orientation = 'vertical',
 }) {
   const displayName = user?.email?.split('@')[0] || 'Student'
@@ -115,6 +117,12 @@ export default function Sidebar({
                 <RefreshCw size={15} aria-hidden="true" />
               </button>
             )}
+            {onToggleLive && (
+              <button type="button" onClick={onToggleLive} className={`hx-nav-item${liveOn ? ' is-live' : ''}`} aria-pressed={liveOn}
+                title={liveOn ? 'Live-modus uit (Ctrl + J)' : 'Live-modus aan (Ctrl + J)'} aria-label="Live-modus">
+                <LiveOrb size={17} status={liveOn ? 'connected' : 'off'} />
+              </button>
+            )}
             <button type="button" onClick={onShowSettings} className="hx-nav-item" title="Instellingen" aria-label="Instellingen">
               <Settings size={15} aria-hidden="true" />
             </button>
@@ -164,6 +172,14 @@ export default function Sidebar({
 
       {/* Footer */}
       <div style={{ borderTop: '1px solid var(--c-border)', padding: '8px 8px 12px', flexShrink: 0 }}>
+        {onToggleLive && (
+          <button type="button" onClick={onToggleLive} className={`hx-nav-item${liveOn ? ' is-live' : ''}`} aria-pressed={liveOn}
+            title={liveOn ? 'Live-modus uit (Ctrl + J)' : 'Live-modus aan (Ctrl + J)'}>
+            <LiveOrb size={17} status={liveOn ? 'connected' : 'off'} />
+            <span style={{ flex: 1 }}>Live</span>
+            <kbd style={{ fontSize: 10, color: 'var(--c-text-3)', border: '1px solid var(--c-border)', borderRadius: 4, padding: '1px 5px', fontFamily: 'inherit' }}>Ctrl J</kbd>
+          </button>
+        )}
         <button type="button" onClick={onShowSettings} className="hx-nav-item">
           <Settings size={15} aria-hidden="true" /> Instellingen
         </button>

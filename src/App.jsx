@@ -42,6 +42,10 @@ import NotitiesPage from './pages/NotitiesPage'
 import CommandPalette from './components/CommandPalette'
 import PomodoroBanner, { usePomodoroState } from './components/dashboard/PomodoroBanner'
 import { useRecapDue } from './recap/useRecapDue'
+import { useHypexLive } from './live/useHypexLive'
+import { useLiveStore } from './live/liveStore'
+import LiveHud from './live/LiveHud'
+import { useIsDesktop } from './hooks/useIsDesktop'
 
 // Minder gebruikte / zware pagina's (Geld → recharts, Jumbo → maplibre) pas laden bij openen
 const SchoolPage = lazy(() => import('./pages/SchoolPage'))
@@ -604,6 +608,47 @@ export default function App() {
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onVisible) }
   }, [session, user?.id, doSync])
 
+  // ── Hypex Live ("Jarvis"): seintjes van de Claude-connector (Realtime) ──
+  // Wijzigingen worden altijd meteen opgehaald; meespringen naar een dag/taak alleen in Live-modus (Ctrl + J).
+  const liveOn = useLiveStore(s => s.on)
+  const isDesktopApp = useIsDesktop()
+  const showLive = async (p) => {
+    const view = p.view || 'agenda'
+    if (view === 'agenda') {
+      const date = p.date || todayISO()
+      const id = p.id ? String(p.id).replace(/^feed:/, '') : null
+      const highlightKey = id ? `${p.item_type === 'task' ? 'task' : 'event'}:${id}` : null
+      useLiveStore.getState().setShow({ view: 'agenda', date, range: p.range || 'day', id })
+      setAgendaJump({ date: new Date(date + 'T12:00'), highlightKey })
+      handleSetActivePage('agenda')
+    } else if (view === 'task' && p.id) {
+      let t = tasks.find(x => x.id === p.id)
+      if (!t) { const { data } = await supabase.from('tasks').select('*').eq('id', p.id).maybeSingle(); t = data }
+      if (t) setDetailTask(t)
+    } else if (view === 'note' && p.id) {
+      setNoteJump(p.id); handleSetActivePage('notities')
+    } else if (['dashboard', 'taken', 'focus', 'recap', 'notities'].includes(view) || (view === 'geld' && isAdmin)) {
+      handleSetActivePage(view)
+    }
+  }
+  useHypexLive(user?.id, {
+    refresh: (area) => {
+      if (area === 'tasks') fetchTasks()
+      else if (area === 'events') window.dispatchEvent(new Event('refreshCalendarEvents'))
+      else if (area === 'feeds') { fetchExternalEvents(); window.dispatchEvent(new Event('refreshExternalCalendarEvents')) }
+      else if (area === 'notes') setSyncTrigger(t => t + 1)
+      else if (area === 'focus') import('./focus/store/focusStore').then(m => { const s = m.useFocusStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
+      else if (area === 'recap') import('./recap/store/recapStore').then(m => { const s = m.useRecapStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
+      else if (area === 'geld') import('./geld/store/geldStore').then(m => m.useGeldStore.getState().refresh()).catch(() => {})
+    },
+    onShow: showLive,
+    // Live-modus: nieuw/gewijzigd item met een datum → die dag in de agenda, item opgelicht
+    onChangeShow: (c) => {
+      if (c.action === 'deleted' || !c.item?.date || !['tasks', 'events', 'feeds'].includes(c.area)) return
+      showLive({ view: 'agenda', date: c.item.date, id: c.item.id, item_type: c.area === 'tasks' ? 'task' : 'event' })
+    },
+  })
+
   const fetchTasks = async () => {
     if (!user?.id) return
     const { data, error } = await supabase.from('tasks').select('*').eq('user_id', user.id).order('sort_order', { ascending: true, nullsFirst: false }).order('date', { ascending: true })
@@ -790,6 +835,7 @@ export default function App() {
     if (!session) return
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(o => !o) }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); useLiveStore.getState().toggle() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -859,6 +905,8 @@ export default function App() {
             onLogout={() => supabase.auth.signOut({ scope: 'local' })}
             onOpenSearch={() => setPaletteOpen(true)}
             overdueCount={overdueCount}
+            liveOn={liveOn}
+            onToggleLive={() => useLiveStore.getState().toggle()}
             syncing={syncing}
             syncFlash={syncFlash}
             updateAvailable={updateAvailable}
@@ -1222,6 +1270,7 @@ export default function App() {
           onDone={() => setXpToast(null)}
         />
       )}
+      {session && liveOn && <LiveHud isMobile={!isDesktopApp} onClose={() => useLiveStore.getState().setOn(false)} />}
       {tvPair && (
         <TvPairModal code={tvPair} callbackResult={tvPairResult} onClose={() => { clearTvPair(); setTvPair(null); setTvPairResult(null) }} />
       )}
