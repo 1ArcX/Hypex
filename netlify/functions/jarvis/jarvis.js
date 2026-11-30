@@ -408,7 +408,7 @@ const LIVE_FUNCTION_DECLARATIONS = mcp.TOOLS
   .filter(t => LIVE_TOOL_NAMES.has(t.name))
   .map(t => {
     const desc = t.name === 'hypex_show'
-      ? 'Toon op het scherm (springt ook mee op pc). Geef bij agenda altijd date (YYYY-MM-DD, bv. maandag van de gevraagde week) + optioneel type ("Werk","School","Sport"), ids, slot/proposal, section, tab, folder, title, points.'
+      ? 'Toon op het scherm (springt ook mee op pc). Geef bij agenda altijd date (YYYY-MM-DD, bv. maandag van gevraagde week) + optioneel type ("Werk","School","Sport"), scroll_to ("HH:MM", bv. "18:00" om naar beneden/avond te scrollen), ids, slot/proposal, section, tab, folder, title, points.'
       : shortDesc(t.description || t.name, 64)
     const decl = { name: t.name, description: desc }
     const params = t.inputSchema ? toGeminiSchema(t.inputSchema, true, t.name === 'hypex_show' ? 50 : 28, t.name !== 'hypex_show') : null

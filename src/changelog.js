@@ -12,7 +12,7 @@ export const RELEASES = [
     items: [
       { area: 'app', text: "Jarvis verbruikt flink minder credits: veel compactere live-snapshot en tool-beschrijvingen, plus een slimme stilte-gate (met 200ms pre-roll) zodat lege kamerstilte niet meer wordt verstuurd." },
       { area: 'app', text: "Je maandelijkse Jarvis-verbruik synchroniseert nu live tussen al je apparaten (telefoon en pc tonen direct exact hetzelfde bedrag)." },
-      { area: 'agenda', text: "Jarvis kent nu je werkuren van deze én volgende week direct, springt betrouwbaar naar volgende week als je daarom vraagt en licht werkdagen/werkdiensten netjes op." },
+      { area: 'agenda', text: "Jarvis kent nu je werkuren van deze én volgende week direct, springt betrouwbaar naar volgende week als je daarom vraagt, licht werkdagen netjes op zonder naar 00:00 te schieten bij nachtdiensten, en kan op verzoek naar een tijdstip scrollen." },
     ],
   },
   {

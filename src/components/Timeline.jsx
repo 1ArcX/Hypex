@@ -234,7 +234,11 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
       else {
         const box = el.getBoundingClientRect()
         const tops = [...el.querySelectorAll('[data-hl="1"]')].map(n => n.getBoundingClientRect().top - box.top + el.scrollTop)
-        if (tops.length) top = Math.min(...tops)
+        if (tops.length) {
+          // Negeer nacht-uitlopers (00:00–06:00, bv. dienst tot 01:00) als er overdag/avond opgelichte items zijn
+          const daytime = tops.filter(y => y >= 6 * HOUR_H)
+          top = daytime.length ? Math.min(...daytime) : Math.min(...tops)
+        }
       }
       if (top != null) el.scrollTo({ top: Math.max(0, top - 90), behavior: 'smooth' })
     }, 250)
