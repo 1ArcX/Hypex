@@ -23,6 +23,12 @@ window.__hypexToggleFullscreen = async function () {
   await t.invoke('plugin:window|set_fullscreen', { label: 'main', value: !fs });
   return !fs;
 };
+// Schaal van de interface (Instellingen → Schaal), zoals Ctrl + − in een browser.
+window.__hypexSetZoom = function (value) {
+  var t = window.__TAURI_INTERNALS__;
+  if (!t) return Promise.resolve(null);
+  return t.invoke('plugin:webview|set_webview_zoom', { label: 'main', value: value });
+};
 window.addEventListener('keydown', function (e) {
   if (e.key === 'F11') { e.preventDefault(); window.__hypexToggleFullscreen(); }
 }, true);

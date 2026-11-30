@@ -143,7 +143,7 @@ mobile labels from [BottomNav.jsx](../src/components/BottomNav.jsx) (can differ 
 - **DagbriefingStrip** — [components/ai/DagbriefingStrip.jsx](../src/components/ai/DagbriefingStrip.jsx) — structured briefing tiles (Urgent, Te laat, Volgende afspraak, Dagbudget) from real data above the AI text. Aliases: "dagbriefing", "briefing".
 
 ### Settings / admin / onboarding / auth
-- **ThemeSettings** — [components/ThemeSettings.jsx](../src/components/ThemeSettings.jsx) — "Instellingen": "Stijl" (Claude / Eigen kleur / Zen tiles with a mini preview), accent color presets + eigen kleur (only for Eigen kleur), "Live preview" mini-UI, "Navigatie" (links/boven + automatisch verbergen, desktop, per device), meldingen, "Types" (TypesManager), external calendars, "Desktop-app" download (Windows browsers only, hidden inside the app via `window.__HYPEX_DESKTOP__`). Aliases: "instellingen", "settings", "thema", "accentkleur".
+- **ThemeSettings** — [components/ThemeSettings.jsx](../src/components/ThemeSettings.jsx) — "Instellingen": "Stijl" (Claude / Eigen kleur / Zen tiles with a mini preview), accent color presets + eigen kleur (only for Eigen kleur), "Live preview" mini-UI, "Navigatie" (links/boven + automatisch verbergen, desktop, per device) + "Schaal" (100/90/80/75%, per device, `ui_scale` in localStorage via [utils/uiScale.js](../src/utils/uiScale.js); only in the desktop app = native webview zoom through `window.__hypexSetZoom`, applied in main.jsx on load; browser shows a Ctrl + − hint; aliases "schaal", "zoom", "kleiner maken", "1080p"), meldingen, "Types" (TypesManager), external calendars, "Desktop-app" download (Windows browsers only, hidden inside the app via `window.__HYPEX_DESKTOP__`). Aliases: "instellingen", "settings", "thema", "accentkleur".
 - **TypesManager** — [components/TypesManager.jsx](../src/components/TypesManager.jsx) — "Types" in Instellingen: rename, recolour, reorder, add, delete (items move to Overig; Overig can't be deleted). Aliases: "types", "categorieën", "soorten", "kleur per type".
 - **CalendarConnections** — [components/CalendarConnections.jsx](../src/components/CalendarConnections.jsx) — "Agenda's koppelen" (Google / MyX). Opened from ThemeSettings. Per connection a tag button opens
   [agenda/FeedTypeSettings.jsx](../src/components/agenda/FeedTypeSettings.jsx): standaardtype + titelregels ("titel bevat ___ → type"), stored on `calendar_connections.default_type_id` / `type_rules`.
@@ -271,7 +271,7 @@ Keep client polling of Netlify functions rare and paused when the tab is hidden.
   auth/`about:blank`/same-site popups open as in-app windows (keeps `window.opener`/`postMessage` working for
   Google agenda + Simacan), other `window.open` / `_blank` links go to the default browser; single instance; remembers window size.
 - Build: `cd desktop && npm run release` → builds the NSIS installer and copies it to `public/downloads/Hypex-Setup.exe`
-  (served by Netlify; linked from ThemeSettings). The app injects `window.__HYPEX_DESKTOP__ = true`.
+  (served by Netlify; linked from ThemeSettings). The app injects `window.__HYPEX_DESKTOP__ = true`, `__hypexToggleFullscreen` (F11) and `__hypexSetZoom(v)` (capability [zoom.json](../desktop/src-tauri/capabilities/zoom.json), `core:webview:allow-set-webview-zoom`).
   Only rebuild when the shell itself changes (icon, window behaviour). Aliases: "desktop app", "exe", "pc app", "tauri".
 
 ## Known unused / naming notes

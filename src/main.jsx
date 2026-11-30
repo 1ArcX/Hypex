@@ -2,6 +2,9 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
+import { applyUiScale } from './utils/uiScale'
+
+applyUiScale() // desktop-app: ingestelde schaal van dit apparaat
 
 class ErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { error: null } }
