@@ -15,10 +15,11 @@ const MUTE_KEY = 'hypex_jarvis_muted'
 const SPEND_PREFIX = 'hypex_jarvis_spend_'
 const MONTHLY_CAP_USD = 8.50
 
-const SPEECH_THRESHOLD = 0.016   // RMS waarboven we spraak herkennen (ook als telefoon iets verder weg ligt)
-const SILENCE_THRESHOLD = 0.011  // RMS waaronder we stilte tellen
-const SPEECH_MIN_MS = 100        // minimale spraakduur voordat stilte mag stoppen
-const SILENCE_STOP_MS = 1000     // natuurlijke pauzeruimte (1 s) → daarna direct versturen
+const SPEECH_THRESHOLD = 0.022   // RMS waarboven we spraak herkennen
+const SILENCE_THRESHOLD = 0.014  // RMS waaronder we stilte tellen
+const TAP_IGNORE_MS = 380        // negeer vinger-tik op het scherm bij het starten
+const SPEECH_MIN_MS = 220        // minimale spraakduur voordat stilte mag stoppen
+const SILENCE_STOP_MS = 1150     // natuurlijke pauzeruimte → daarna automatisch versturen
 const IDLE_TIMEOUT_MS = 16000    // in handsfree: na 16 s stilte microfoon netjes uit
 const MAX_RECORD_MS = 45000      // maximale opnamelengte per beurt
 
@@ -59,6 +60,7 @@ function base64ToArrayBuffer(b64) {
 
 export function useJarvisVoice({ activePage } = {}) {
   const [phase, setPhase] = useState('idle') // idle | listening | thinking | speaking
+  const [heardVoice, setHeardVoice] = useState(false) // true zodra stem echt is opgepikt tijdens luisteren
   const [level, setLevel] = useState(0)      // 0..1 voor de pulserende orb
   const [model, setModelState] = useState(() => {
     try { const v = localStorage.getItem(MODEL_KEY); return v === 'pro' || v === 'flash' ? v : 'fast' } catch { return 'fast' }
@@ -218,7 +220,7 @@ export function useJarvisVoice({ activePage } = {}) {
 
   const startListeningRef = useRef(null)
 
-  const sendTurn = useCallback(async ({ audio, text, fromHandsfree }) => {
+  const sendTurn = useCallback(async ({ audio, text, fromHandsfree, meta }) => {
     const spent = readSpend()
     if (spent >= MONTHLY_CAP_USD && !capBypassedRef.current) {
       setError(`Maandlimiet bereikt ($${spent.toFixed(2)} / $${MONTHLY_CAP_USD.toFixed(2)}) — zo blijf je veilig binnen je gratis $10-credits.`)
@@ -228,6 +230,7 @@ export function useJarvisVoice({ activePage } = {}) {
     }
 
     setError('')
+    setHeardVoice(false)
     setPhase('thinking')
     // Geef op iOS de microfoon direct vrij vóórdat audio straks gaat afspelen (voorkomt gedempte stream op beurt 2!)
     releaseMic()
@@ -245,6 +248,7 @@ export function useJarvisVoice({ activePage } = {}) {
         model: modelRef.current,
         activeTab: activePageRef.current,
         wantTts: !mutedRef.current,
+        fromHandsfree: !!fromHandsfree,
         voice: 'Charon',
       }, ac.signal)
 
@@ -256,7 +260,10 @@ export function useJarvisVoice({ activePage } = {}) {
         if (fromHandsfree && handsfreeRef.current && silentStreakRef.current < 2) {
           startListeningRef.current?.(true)
         } else {
-          if (!fromHandsfree) setError('Niets verstaan — tik nog een keer en spreek duidelijk in.')
+          if (!fromHandsfree) {
+            const info = meta ? ` (${meta.durSec}s · ${meta.kb}KB · ${meta.mime})` : ''
+            setError(`Niets verstaan${info} — tik opnieuw en spreek iets rustiger in.`)
+          }
           setPhase('idle')
           releaseMic()
         }
@@ -344,6 +351,7 @@ export function useJarvisVoice({ activePage } = {}) {
 
     rec.onstop = async () => {
       stopMeter()
+      setHeardVoice(false)
       const chunks = chunksRef.current
       chunksRef.current = []
       recorderRef.current = null
@@ -352,18 +360,21 @@ export function useJarvisVoice({ activePage } = {}) {
         releaseMic()
         return
       }
-      const blob = new Blob(chunks, { type: rec.mimeType || mimeType || 'audio/webm' })
+      const type = rec.mimeType || mimeType || 'audio/webm'
+      const blob = new Blob(chunks, { type })
+      const durSec = ((Date.now() - startedAt) / 1000).toFixed(1)
+      const kb = Math.round(blob.size / 1024)
       if (blob.size < 400) {
-        if (!fromHandsfree) setError('Opname was te kort — tik en spreek even in.')
+        if (!fromHandsfree) setError(`Opname was leeg (${durSec}s · ${blob.size}B) — spreek iets langer in.`)
         setPhase('idle')
         releaseMic()
         return
       }
       const data = await blobToBase64(blob)
-      sendTurn({ audio: { mimeType: blob.type || 'audio/webm', data }, fromHandsfree })
+      sendTurn({ audio: { mimeType: type, data }, fromHandsfree, meta: { durSec, kb, mime: type.split(';')[0] } })
     }
 
-    // Web Audio meter + snelle stiltedetectie
+    // Web Audio meter + stiltedetectie (eerste 380ms negeren voor de vinger-tik)
     try {
       const ctx = unlockAudio()
       if (ctx) {
@@ -385,26 +396,32 @@ export function useJarvisVoice({ activePage } = {}) {
           setLevel(Math.min(1, rms * 6))
 
           const now = Date.now()
-          if (rms > SPEECH_THRESHOLD) {
-            if (!speechStartAt) speechStartAt = now
-            if (now - speechStartAt >= SPEECH_MIN_MS) heardSpeech = true
-            silenceStartAt = 0
-          } else if (rms < SILENCE_THRESHOLD) {
-            speechStartAt = 0
-            if (heardSpeech) {
-              if (!silenceStartAt) silenceStartAt = now
-              if (handsfreeRef.current && now - silenceStartAt >= SILENCE_STOP_MS) {
+          const elapsed = now - startedAt
+          if (elapsed >= TAP_IGNORE_MS) {
+            if (rms > SPEECH_THRESHOLD) {
+              if (!speechStartAt) speechStartAt = now
+              if (!heardSpeech && now - speechStartAt >= SPEECH_MIN_MS) {
+                heardSpeech = true
+                setHeardVoice(true)
+              }
+              silenceStartAt = 0
+            } else if (rms < SILENCE_THRESHOLD) {
+              speechStartAt = 0
+              if (heardSpeech) {
+                if (!silenceStartAt) silenceStartAt = now
+                if (handsfreeRef.current && now - silenceStartAt >= SILENCE_STOP_MS) {
+                  try { rec.stop() } catch {}
+                  return
+                }
+              } else if (fromHandsfree && elapsed >= IDLE_TIMEOUT_MS) {
+                autoStoppedByIdle = true
                 try { rec.stop() } catch {}
                 return
               }
-            } else if (fromHandsfree && now - startedAt >= IDLE_TIMEOUT_MS) {
-              autoStoppedByIdle = true
-              try { rec.stop() } catch {}
-              return
             }
           }
 
-          if (now - startedAt >= MAX_RECORD_MS) {
+          if (elapsed >= MAX_RECORD_MS) {
             try { rec.stop() } catch {}
             return
           }
@@ -414,10 +431,9 @@ export function useJarvisVoice({ activePage } = {}) {
       }
     } catch {}
 
+    setHeardVoice(false)
     setPhase('listening')
-    // Op iOS (audio/mp4) zonder timeslice starten zodat Safari één geldig, compleet audiobestand oplevert
-    if (/mp4|aac/i.test(rec.mimeType || mimeType || '')) rec.start()
-    else rec.start(250)
+    rec.start(250)
   }, [releaseMic, sendTurn, stopMeter, stopPlayback, unlockAudio])
 
   startListeningRef.current = startListening
@@ -487,7 +503,7 @@ export function useJarvisVoice({ activePage } = {}) {
   }, [stopAll])
 
   return {
-    phase, level, model, setModel, handsfree, setHandsfree, muted, setMuted,
+    phase, heardVoice, level, model, setModel, handsfree, setHandsfree, muted, setMuted,
     messages, error, lastTiming, monthSpend, monthlyCap: MONTHLY_CAP_USD, capBypassed, setCapBypassed,
     toggleMic, stopAll, sendText, resetChat,
   }

@@ -197,7 +197,7 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
                 {jarvis.phase === 'listening' ? <Square size={14} /> : jarvis.phase === 'speaking' ? <MicOff size={15} /> : <Mic size={15} />}
                 <span>
                   {jarvis.phase === 'listening'
-                    ? 'Luistert… (klik om te sturen)'
+                    ? (jarvis.heardVoice ? 'Hoort je… (klik om te sturen)' : 'Luistert… spreek in')
                     : jarvis.phase === 'thinking'
                       ? 'Denkt na…'
                       : jarvis.phase === 'speaking'
