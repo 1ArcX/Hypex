@@ -106,6 +106,7 @@
 .hl-stop-btn.is-muted { background: rgba(255, 94, 126, 0.16); border-color: rgba(255, 94, 126, 0.5); color: #ffb3c1; }
 
 .hl-reply { font-size: 13px; line-height: 1.5; color: #eafaff; margin-top: 4px; animation: hl-type 0.35s ease; }
+.hl-heard { font-size: 12.5px; line-height: 1.5; color: #a9c7d4; font-style: italic; margin-top: 4px; }
 .hl-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .hl-tools span { font-family: ui-monospace, Consolas, monospace; font-size: 9.5px; padding: 1px 6px; border-radius: 4px;
   background: rgba(63, 208, 255, 0.1); border: 1px solid var(--hl-faint); color: #8fd9f5; }

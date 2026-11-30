@@ -108,6 +108,7 @@ export function useJarvisLive({ activePage } = {}) {
   const [monthSpend, setMonthSpend] = useState(readSpend)
   const [capBypassed, setCapBypassed] = useState(false)
   const [liveReply, setLiveReply] = useState('')
+  const [heard, setHeard] = useState('') // wat Gemini van jouw spraak verstond (inputAudioTranscription)
   const [liveTools, setLiveTools] = useState([])
   const [modelName, setModelName] = useState('')
   const [error, setError] = useState('')
@@ -127,6 +128,8 @@ export function useJarvisLive({ activePage } = {}) {
   const timerRef = useRef(null)
   const idleTimerRef = useRef(null)
   const turnTextRef = useRef('')
+  const heardRef = useRef('')
+  const heardFreshRef = useRef(true) // volgende inputTranscription begint een nieuwe zin
   const turnToolsRef = useRef([])
   const prevCostRef = useRef(0)
   const pendingSpendRef = useRef(0)
@@ -445,6 +448,7 @@ export function useJarvisLive({ activePage } = {}) {
           systemInstruction: { parts: [{ text: session.systemPrompt }] },
           tools: [{ functionDeclarations: session.tools }],
           outputAudioTranscription: {},
+          inputAudioTranscription: {},
         },
       }))
     }
@@ -524,6 +528,14 @@ export function useJarvisLive({ activePage } = {}) {
         return
       }
 
+      // Live transcriptie van wat Jarvis van jou verstond
+      if (sc.inputTranscription?.text) {
+        if (heardFreshRef.current) { heardRef.current = ''; heardFreshRef.current = false }
+        heardRef.current += sc.inputTranscription.text
+        const h = cleanTranscript(heardRef.current)
+        if (h) setHeard(h)
+      }
+
       // Live transcriptie van wat Jarvis zegt (strip interne tags zoals <no speech>(pause))
       if (sc.outputTranscription?.text) {
         turnTextRef.current += sc.outputTranscription.text
@@ -543,10 +555,12 @@ export function useJarvisLive({ activePage } = {}) {
       if (sc.turnComplete) {
         const finalText = cleanTranscript(turnTextRef.current)
         const finalTools = [...turnToolsRef.current]
+        const finalHeard = cleanTranscript(heardRef.current)
+        heardFreshRef.current = true
         if (finalText) {
           useLiveStore.getState().bump()
-          useLiveStore.getState().setJarvis({ phase: 'idle', reply: finalText, tools: finalTools })
-          callBackend({ mode: 'live_status', phase: 'idle', reply: finalText, tools: finalTools }).catch(() => {})
+          useLiveStore.getState().setJarvis({ phase: 'idle', reply: finalText, tools: finalTools, heard: finalHeard })
+          callBackend({ mode: 'live_status', phase: 'idle', reply: finalText, tools: finalTools, heard: finalHeard }).catch(() => {})
         }
         flushSpendSync()
         turnTextRef.current = ''
@@ -582,6 +596,7 @@ export function useJarvisLive({ activePage } = {}) {
       flushPlayback()
       turnTextRef.current = ''
       turnToolsRef.current = []
+      heardRef.current = clean; heardFreshRef.current = false; setHeard(clean)
       setPhase('thinking')
       wsRef.current.send(JSON.stringify({
         clientContent: { turns: [{ role: 'user', parts: [{ text: clean }] }], turnComplete: true },
@@ -590,6 +605,7 @@ export function useJarvisLive({ activePage } = {}) {
     }
     // Niet aan het bellen → snelle enkele tekstbeurt zonder mic
     setError('')
+    setHeard(clean)
     setPhase('thinking')
     try {
       const res = await callBackend({ mode: 'turn', text: clean, model: 'flash', activeTab: activePageRef.current, wantTts: false })
@@ -611,6 +627,7 @@ export function useJarvisLive({ activePage } = {}) {
   const resetChat = useCallback(() => {
     hangUp()
     setLiveReply('')
+    setHeard('')
     setLiveTools([])
     setSessionSpend(0)
     setCallSeconds(0)
@@ -632,7 +649,7 @@ export function useJarvisLive({ activePage } = {}) {
   return {
     phase, connected, micMuted, setMicMuted, speakerMuted, setSpeakerMuted,
     level, callSeconds, sessionSpend, monthSpend, monthlyCap: MONTHLY_CAP_USD, capBypassed, setCapBypassed,
-    liveReply, liveTools, modelName, error,
+    liveReply, heard, liveTools, modelName, error,
     toggleCall, hangUp, sendText, resetChat,
   }
 }
