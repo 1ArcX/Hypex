@@ -73,6 +73,9 @@ export default function TaskRow({
           <Flame size={11} aria-hidden="true" /> {task.streak}
         </Pill>
       )}
+      {!done && !task.recurrence && (task.postpone_count || 0) >= 2 && (
+        <Pill tone="warning" title={`${task.postpone_count}× naar later verschoven`}>{task.postpone_count}× verschoven</Pill>
+      )}
       {showDate && !task.recurrence && task.date && (isMultiDay(task)
         ? <Pill tone={late ? 'danger' : taskOnDay(task, today) ? (urgent ? 'danger' : 'accent') : 'neutral'} title={`${shortDate(task.date, today)} t/m ${shortDate(task.end_date, today)}`}>{spanLabel(task)}</Pill>
         : <Pill tone={late ? 'danger' : task.date === today ? (urgent ? 'danger' : 'accent') : 'neutral'}>{shortDate(task.date, today)}</Pill>

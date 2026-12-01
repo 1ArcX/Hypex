@@ -13,6 +13,7 @@ const { createClient } = require('@supabase/supabase-js')
 const { processTransaction, unlinkExpense, atmCounterparty, normalizeCounterparty, rebaseManual } = require('../bank/bankCore')
 const bankSync = require('../bank/bank') // sync_bank: nieuwe ING-transacties ophalen zonder dat de app open is
 const planner = require('./planner') // agenda, werkuren, taken, notities (Hypex-connector)
+const atlas = require('./atlas') // Atlas: briefing (get_context) + geheugen tussen chats
 const study = require('./study') // Focus (vakken, studiesessies) + Recap
 const live = require('./live') // Hypex Live: seintjes naar de geopende app (Realtime)
 const recurring = require('./recurring') // terugkerend inkomen invullen (knop "Invullen" in Inkomsten & sparen)
@@ -472,6 +473,7 @@ async function callTool(name, args = {}) {
 async function callToolInner(uid, name, args) {
   if (planner.NAMES.has(name)) return planner.callTool(supabase, uid, name, args)
   if (study.NAMES.has(name)) return study.callTool(supabase, uid, name, args)
+  if (atlas.NAMES.has(name)) return atlas.callTool(supabase, uid, name, args)
   if (name === 'get_overview') return overview(uid, args.month)
   if (name === 'get_budget_config') {
     const cfg = await getConfig(uid)
@@ -682,7 +684,9 @@ const GELD_INSTRUCTIONS = 'Geld-app van Fachri (Hypex Dash). Bedragen in euro. G
   'Uitgaven tijdens een eerdere vakantie (vacation_history) tellen niet tegen het maandbudget; get_overview toont ze onder vacation_excluded. ' +
   'Instellingen: update_budget_config (ook vaste inkomsten), manage_category (eigen categorieën), update_savings_account (spaarrekening hernoemen/doel). ' +
   'Vraag bevestiging voordat je transacties verwijdert, budgetten wijzigt, banktransacties verwerkt of vaste inkomsten invult/terugdraait.'
-const INSTRUCTIONS = `Antwoorden zijn compact: een ontbrekend veld betekent leeg/nee (false), prioriteit zonder veld = normaal, lange beschrijvingen zijn ingekort (…).
+const INSTRUCTIONS = `${atlas.INSTRUCTIONS}
+
+Antwoorden zijn compact: een ontbrekend veld betekent leeg/nee (false), prioriteit zonder veld = normaal, lange beschrijvingen zijn ingekort (…).
 
 ${planner.INSTRUCTIONS}
 
@@ -691,7 +695,7 @@ ${live.INSTRUCTIONS}
 ${study.INSTRUCTIONS}
 
 ${GELD_INSTRUCTIONS}`
-const ALL_TOOLS = [...planner.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
+const ALL_TOOLS = [...atlas.TOOLS, ...planner.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
 // Spraakmodus: zelfde tools achter één `hypex`-tool met korte catalogus (zie voice.js)
 const VOICE = require('./voice').buildVoice(ALL_TOOLS, INSTRUCTIONS)
 

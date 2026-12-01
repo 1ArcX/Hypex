@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 75,
+    date: '2026-12-01',
+    title: 'Atlas: Claude als je persoonlijke assistent',
+    items: [
+      { area: 'app', text: "Claude heet nu Atlas en begint elk gesprek met een korte briefing: waar je nu bent en wat er komt, je doelen, wat hij over je onthouden heeft, het vorige gesprek, en waar hij zelf over begint (toetsen en deadlines, uitgestelde taken, sporten, recap, hoe gisteren ging)." },
+      { area: 'app', text: "In Instellingen → Atlas zie en bewerk je je doelen en wat Atlas over je onthoudt." },
+      { area: 'taken', text: "Taken die je twee keer of vaker naar later hebt geschoven krijgen een label \"3× verschoven\"; Atlas begint daar dan zelf over." },
+    ],
+  },
+  {
     id: 74,
     date: '2026-12-01',
     title: 'Claude: bank bijwerken, winkelregels en alles oplichten',
