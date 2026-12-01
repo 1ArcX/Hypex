@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 82,
+    date: '2026-12-01',
+    title: 'Atlas: eerst tonen en uit zichzelf motiveren',
+    items: [
+      { area: 'app', text: "Atlas zegt niets meer voordat hij iets op je scherm laat zien: eerst springt Dash mee, dan praat hij." },
+      { area: 'app', text: "Heb je geen zin in sporten, slapen of school, dan motiveert Atlas je meteen uit zichzelf, gekoppeld aan je doelen (Porsche, fysiek), in plaats van alleen begrip te tonen. Alleen als je echt ziek of overbelast bent blijft hij zacht." },
+    ],
+  },
+  {
     id: 81,
     date: '2026-12-01',
     title: 'Atlas: eerst laten zien, één keer zeggen, slimmer als assistent',
