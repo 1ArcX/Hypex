@@ -34,7 +34,7 @@ export function useHypexLive(userId, handlers) {
       } else if (p.kind === 'topic') {
         s.setTopic(p)
         if (p.log) s.addLog(p.log)
-        if (p.say || p.heard) s.addSub(p.say, p.heard)
+        if (p.say || p.heard) s.addSub(p.say, p.heard, p.speak_s)
       } else if (p.kind === 'timer') {
         // Focus via Atlas (start_focus/stop_focus): altijd uitvoeren, ook buiten Live-modus
         s.setTimerCmd(p)

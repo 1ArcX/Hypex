@@ -90,6 +90,7 @@ function changeOf(name, args, result) {
 const HM = { type: 'string', description: 'HH:MM' }
 const SAY = { type: 'string', description: 'Ondertitel op Dash: je antwoord in 1–2 korte zinnen (spraakgesprek)' }
 const HEARD = { type: 'string', description: 'Optioneel: wat Fachri zei, kort' }
+const SPEAK = { type: 'number', description: 'Hoe lang je gesproken antwoord ongeveer duurt in seconden (≈ 2,5 woorden per seconde), zodat de ondertitel zo lang blijft staan' }
 const TOOLS = [
   {
     name: 'hypex_show',
@@ -121,7 +122,7 @@ const TOOLS = [
         title: { type: 'string', description: 'Onderwerp voor het paneel' },
         points: { type: 'array', items: { type: 'string' }, description: 'Kernpunten (vervangt de lijst, max ~6)' },
         log: { type: 'string', description: 'Eén logregel' },
-        say: SAY, heard: HEARD,
+        say: SAY, heard: HEARD, speak_s: SPEAK,
       },
     },
   },
@@ -130,7 +131,7 @@ const TOOLS = [
     description: 'Hypex Live: alleen het onderwerp-paneel of de ondertitel bijwerken (title, points, log, clear, say). Liever via hypex_show als je toch iets toont.',
     inputSchema: {
       type: 'object',
-      properties: { title: { type: 'string' }, points: { type: 'array', items: { type: 'string' } }, log: { type: 'string' }, clear: { type: 'boolean' }, say: SAY, heard: HEARD },
+      properties: { title: { type: 'string' }, points: { type: 'array', items: { type: 'string' } }, log: { type: 'string' }, clear: { type: 'boolean' }, say: SAY, heard: HEARD, speak_s: SPEAK },
     },
   },
 ]
@@ -140,7 +141,8 @@ const topicOf = (args) => {
   const points = Array.isArray(args.points) ? args.points.map(String).slice(0, 8) : undefined
   const say = args.say ? String(args.say).slice(0, 400) : undefined, heard = args.heard ? String(args.heard).slice(0, 200) : undefined
   if (args.title === undefined && points === undefined && !args.log && !args.clear && !say && !heard) return null
-  return { kind: 'topic', title: args.title ?? undefined, points, log: args.log || undefined, clear: !!args.clear, say, heard }
+  const speak = Number(args.speak_s) > 0 ? Math.min(120, Math.round(Number(args.speak_s))) : undefined
+  return { kind: 'topic', title: args.title ?? undefined, points, log: args.log || undefined, clear: !!args.clear, say, heard, speak_s: speak }
 }
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '')
 const isHm = (t) => /^\d{1,2}:\d{2}$/.test(t || '')

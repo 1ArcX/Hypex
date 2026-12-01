@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 79,
+    date: '2026-12-01',
+    title: 'Atlas-ondertitels blijven staan zolang hij praat',
+    items: [
+      { area: 'app', text: "De ondertitel in de Atlas Island verdwijnt niet meer halverwege: Claude geeft door hoe lang zijn antwoord ongeveer duurt, en zolang hij nog dingen doet blijft hij in de praat-stand." },
+    ],
+  },
+  {
     id: 78,
     date: '2026-12-01',
     title: 'Atlas Halo Island',

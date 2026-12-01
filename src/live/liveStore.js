@@ -34,12 +34,20 @@ export const useLiveStore = create((set, get) => ({
     setTimeout(() => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })), 5500)
   },
   setShow: (show) => set({ show: { ...show, at: Date.now() } }),
-  addSub: (say, heard) => set(s => ({ subs: [{ at: Date.now(), say: say || '', heard: heard || '' }, ...s.subs].slice(0, 8) })),
+  // ms = hoe lang de ondertitel blijft staan (Claude's schatting speak_s, anders ~2,5 woord/s van de tekst, minimaal 8 s)
+  addSub: (say, heard, speakS) => set(s => ({ subs: [{ at: Date.now(), say: say || '', heard: heard || '', ms: subDuration(say, speakS) }, ...s.subs].slice(0, 8) })),
   setTimerCmd: (cmd) => set({ timerCmd: cmd ? { ...cmd, at: Date.now() } : null }),
   // Kort oplichten van losse onderdelen: { area: 'taken'|'recap'|'note'|'geld', keys: [...], at }
   flash: null,
   setFlash: (area, keys, extra = {}) => set({ flash: { ...extra, area, keys: (keys || []).map(k => (typeof k === 'number' ? k : String(k))), at: Date.now() } }),
 }))
+
+/** Ondertitelduur: Claude's schatting (+3 s marge), anders tekstlengte × 2,5 woord/s × 2 (het gesproken antwoord is langer dan de samenvatting). */
+export function subDuration(say, speakS) {
+  if (Number(speakS) > 0) return Math.min(120000, (Number(speakS) + 3) * 1000)
+  const words = String(say || '').trim().split(/\s+/).filter(Boolean).length
+  return Math.max(8000, Math.min(60000, (words / 2.5) * 2 * 1000 + 3000))
+}
 
 const FLASH_MS = 12000
 /** Hoort `key` bij het laatste oplicht-seintje van dit deel? (gebruik in een selector: useLiveStore(s => isFlashed(s.flash, 'taken', id))) */

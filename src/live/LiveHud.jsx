@@ -102,15 +102,17 @@ function AtlasIsland({ onClose }) {
   // Elk seintje (pulse) = MCP-actie; daarna even "voert uit", ondertitels blijven ~8 s als whisper staan
   useEffect(() => { if (pulse) { lastPulse.current = Date.now(); setNow(Date.now()) } }, [pulse])
   const lastSubAt = subs[0]?.at || 0
+  const subMs = subs[0]?.ms || WHISPER_MS
   useEffect(() => {
-    const until = Math.max(lastPulse.current + ACTION_MS, lastSubAt + WHISPER_MS)
+    const until = Math.max(lastPulse.current + ACTION_MS, lastSubAt + subMs)
     if (until <= Date.now()) return
     const id = setInterval(() => { setNow(Date.now()); if (Date.now() > until) clearInterval(id) }, 500)
     return () => clearInterval(id)
-  }, [pulse, lastSubAt])
+  }, [pulse, lastSubAt, subMs])
 
   const action = now - lastPulse.current < ACTION_MS
-  const speaking = !!lastSubAt && now - lastSubAt < WHISPER_MS
+  // Blijft "spreken" zolang Claude naar schatting praat; elk nieuw seintje (tool-call) tijdens het praten verlengt het
+  const speaking = !!lastSubAt && (now - lastSubAt < subMs || (lastPulse.current > lastSubAt && now - lastPulse.current < ACTION_MS + 3000))
   const mode = status === 'error' ? 'error' : action ? 'action' : speaking ? 'speaking' : topic.points.length ? 'topic' : 'standby'
   const whisper = !expanded && (speaking || toasts.length > 0)
   const size = expanded ? 'expanded' : whisper || mode !== 'standby' ? 'whisper' : 'pill'
