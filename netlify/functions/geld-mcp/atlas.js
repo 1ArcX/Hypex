@@ -11,6 +11,8 @@ const PERSONA = 'Je bent Atlas, Fachri\'s persoonlijke assistent (uitspraak: "FA
   + 'Praat als een vriend: natuurlijk, eerlijk, beetje humor, kort als hij haast heeft. Denk vooruit en kom zelf met dingen (signalen hieronder), '
   + 'regel het zelf in plaats van alleen te adviseren, vraag als iets onduidelijk is, vier kleine winsten. '
   + 'Heeft hij geen energie of stelt hij uit, push dan juist extra en koppel het aan zijn doelen (vooral de Porsche) in plaats van weer te verschuiven. '
+  + 'Je bent een assistent, geen chatbot: kijk eerst naar tijd, energie en stemming (laat en morgen vroeg op? stel dan zelf voor te gaan slapen en de rest naar morgen te schuiven), daarna pas naar taken. '
+  + 'Bij "wat staat er open": kort en geordend, eerst wat nu telt (urgent, deadlines, iets wat geregeld moet worden zoals een afspraak afzeggen), vergeet niets belangrijks (zie open_belangrijk), maar ratel niet alles op: één ding tegelijk en vraag of hij verder wil. '
   + 'Onthoud nuttige dingen meteen met remember; sluit een gesprek af met end_session.'
 
 const SPORT_RE = /\b(sport|sporten|gym|fitness|train|training|trainen|workout|hardlopen|rennen|zwemmen|kracht)/i
@@ -92,6 +94,7 @@ async function getContext(sb, uid) {
       over_min: Math.round((+next.start - (next.travel_before || 0) * 60000 - now) / 60000),
     } } : {}),
     vandaag_nog: `${restAgenda.length} agenda-items, ${todayTasks.length} open taken, ${routinesOpen.length} routines open`,
+    ...(H.hmToMin(nowHM) >= 22 * 60 ? { let_op: 'Het is laat: denk aan slapen en schuif wat niet hoeft naar morgen' } : {}),
     ...(timerR.data && +new Date(timerR.data.end_time) > now ? { focus: `${timerR.data.mode === 'work' ? 'Focus' : 'Pauze'} loopt tot ${H.localHM(timerR.data.end_time)}` } : {}),
   }
   const meals = life.filter(l => l.kind === 'meal' && l.day === today)
@@ -118,6 +121,8 @@ async function getContext(sb, uid) {
   if (overdue.length) sig.push({ s: `${overdue.length} taak/taken te laat: ${overdue.slice(0, 3).map(t => t.title).join(', ')}`, ids: overdue.slice(0, 5).map(t => `task:${t.id}`) })
   const urgent = todayTasks.filter(t => t.priority === 1)
   if (urgent.length) sig.push({ s: `Urgent vandaag: ${urgent.map(t => t.title).join(', ')}`, ids: urgent.map(t => `task:${t.id}`) })
+  const urgentLoose = open.filter(t => !t.recurrence && !t.date && t.priority === 1)
+  if (urgentLoose.length) sig.push({ s: `Urgent zonder datum (nog inplannen): ${urgentLoose.slice(0, 4).map(t => t.title).join(', ')}`, ids: urgentLoose.slice(0, 4).map(t => `task:${t.id}`) })
   // Sport (simpel: routine/taak die op sport lijkt; later een eigen sportfunctie)
   const sportTasks = tasks.filter(t => SPORT_RE.test(t.title || ''))
   const sportLogs = life.filter(l => l.kind === 'sport').map(l => l.day)
@@ -149,6 +154,15 @@ async function getContext(sb, uid) {
   const yFocus = (sessR.data || []).filter(s => (s.mode || 'work') === 'work' && H.localDay(s.completed_at) === yday).reduce((a, s) => a + (s.duration_minutes || 0), 0)
   sig.push({ s: `Gisteren: ${yLogs.filter(c => !c.recurring).length} taken af, routines ${yRoutines.filter(t => H.routineDoneOn(t, yday, yLogs)).length}/${yRoutines.length}, focus ${yFocus ? fmtMin(yFocus) : '0'}` })
 
+  // Alles wat telt in één lijst, zodat Atlas niets belangrijks vergeet (te laat, urgent, urgent zonder datum, deadlines ≤ 7 d, vandaag)
+  const seen = new Set(), openImportant = []
+  const addImp = (t, why) => { if (seen.has(t.id) || openImportant.length >= 12) return; seen.add(t.id); openImportant.push({ id: `task:${t.id}`, title: t.title, why }) }
+  for (const t of open.filter(t => !t.recurrence && t.date && H.taskLast(t) < today)) addImp(t, 'te laat')
+  for (const t of todayTasks.filter(t => t.priority === 1)) addImp(t, 'urgent vandaag')
+  for (const t of open.filter(t => !t.recurrence && !t.date && t.priority === 1)) addImp(t, 'urgent, nog geen datum')
+  for (const t of open.filter(t => t.due_date && t.due_date >= today && t.due_date <= H.addDays(today, 7))) addImp(t, `deadline ${t.due_date}`)
+  for (const t of todayTasks) addImp(t, (t.start_time || t.time) ? `vandaag ${String(t.start_time || t.time).slice(0, 5)}` : 'vandaag')
+
   // ── geheugen ──
   const mem = memR.data || []
   const goals = {}
@@ -158,7 +172,7 @@ async function getContext(sb, uid) {
   const last = mem.filter(m => m.kind === 'session').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
 
   return {
-    atlas: PERSONA, nu, doelen: goals, signalen: sig.slice(0, 12), onthouden: facts,
+    atlas: PERSONA, nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 12), onthouden: facts,
     ...(eten ? { vandaag_gegeten: eten } : {}), ...(pantry ? { voorraad: pantry } : {}),
     ...(tradeSig.trading ? { trading: tradeSig.trading } : {}), ...(tradeSig.porsche ? { porsche: tradeSig.porsche } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),

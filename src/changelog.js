@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 81,
+    date: '2026-12-01',
+    title: 'Atlas: eerst laten zien, één keer zeggen, slimmer als assistent',
+    items: [
+      { area: 'app', text: "Atlas laat eerst op je scherm zien waar het over gaat en praat daarna, en zegt zijn antwoord nog maar één keer. De ondertitel loopt niet meer achter: hij toont steeds de hele zin die Atlas uitspreekt." },
+      { area: 'app', text: "Atlas gedraagt zich meer als assistent: hij kijkt eerst naar tijd en energie (is het laat, dan stelt hij voor te gaan slapen), noemt eerst wat nu telt zonder belangrijke dingen te vergeten (ook urgente taken zonder datum) en gaat stap voor stap in plaats van alles op te sommen." },
+    ],
+  },
+  {
     id: 80,
     date: '2026-12-01',
     title: 'Atlas: echte ondertitels',

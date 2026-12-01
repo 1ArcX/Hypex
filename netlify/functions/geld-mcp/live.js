@@ -90,7 +90,7 @@ function changeOf(name, args, result) {
 const HM = { type: 'string', description: 'HH:MM' }
 const SAY = { type: 'string', description: 'Ondertitel op Dash: je VOLLEDIGE gesproken antwoord van deze beurt, woord voor woord zoals je het zegt (geen samenvatting)' }
 const HEARD = { type: 'string', description: 'Optioneel: wat Fachri zei, kort' }
-const SPEAK = { type: 'number', description: 'Hoe lang je gesproken antwoord ongeveer duurt in seconden (≈ 2,5 woorden per seconde), zodat de ondertitel zo lang blijft staan' }
+const SPEAK = { type: 'number', description: 'Hoe lang je gesproken antwoord ongeveer duurt in seconden (≈ 3 woorden per seconde), zodat de ondertitel gelijk loopt' }
 const TOOLS = [
   {
     name: 'hypex_show',
@@ -165,9 +165,13 @@ async function callTool(uid, name, args = {}) {
       work: ['week', 'month'].includes(args.work) ? args.work : undefined,
       lines: Array.isArray(args.lines) ? args.lines.map(String).slice(0, 12) : undefined,
     } : null
-    return { ok: await broadcast(uid, [show, topicOf(args)]) }
+    const ok = await broadcast(uid, [show, topicOf(args)])
+    return args.say ? { ok, nu: 'Spreek nu je say-tekst één keer uit. Heb je al iets gezegd, herhaal het dan niet.' } : { ok }
   }
-  if (name === 'hypex_topic') return { ok: await broadcast(uid, topicOf(args) || { kind: 'topic' }) }
+  if (name === 'hypex_topic') {
+    const ok = await broadcast(uid, topicOf(args) || { kind: 'topic' })
+    return args.say ? { ok, nu: 'Spreek nu je say-tekst één keer uit. Heb je al iets gezegd, herhaal het dan niet.' } : { ok }
+  }
   throw new Error(`Onbekende tool: ${name}`)
 }
 
