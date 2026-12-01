@@ -702,6 +702,7 @@ ${GELD_INSTRUCTIONS}`
 const ALL_TOOLS = [...atlas.TOOLS, ...planner.TOOLS, ...trading.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
 // Spraakmodus: zelfde tools achter één `hypex`-tool met korte catalogus (zie voice.js)
 const VOICE = require('./voice').buildVoice(ALL_TOOLS, INSTRUCTIONS)
+const VOICE_REMINDER = 'Vóór je volgende tools alleen "Oké." (geen zin, geen uitleg); meld iets pas als gedaan na een geslaagde tool.'
 
 // Tool-uitkomst inkorten voor Claude: null/''/[]/{}/false weg (ontbreekt = nee/leeg), standaardprioriteit weg,
 // lange beschrijvingen (bv. WDK/MijnX-feedteksten) afkappen. Volledige tekst van één item: get_note / list_agenda met type.
@@ -751,9 +752,11 @@ async function handleMessage(msg, opts = {}) {
         const r = VOICE.resolve(params?.name, params?.arguments || {})
         const result = r.result ?? await callTool(r.name, r.args)
         // In een lang spraakgesprek blijft elk resultaat in de context: teksten korter afkappen
-        return ok({ content: [{ type: 'text', text: JSON.stringify(r.result ? result : (compactOut(result, r.name, undefined, 0, 100) ?? { ok: true })) }] })
+        const out = r.result ? result : (compactOut(result, r.name, undefined, 0, 100) ?? { ok: true })
+        // Regel vers houden midden in het gesprek (de standaard spraakregels willen eerst een zin zeggen)
+        return ok({ content: [{ type: 'text', text: JSON.stringify(Array.isArray(out) ? out : { ...out, regel: VOICE_REMINDER }) }] })
       } catch (e) {
-        return ok({ content: [{ type: 'text', text: `Fout: ${e.message}` }], isError: true })
+        return ok({ content: [{ type: 'text', text: `Fout: ${e.message}. Dit is NIET gelukt: zeg niet dat het gedaan is; probeer het opnieuw of vraag het Fachri.` }], isError: true })
       }
     }
     if (method === 'tools/call') {

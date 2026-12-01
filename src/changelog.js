@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 85,
+    date: '2026-12-01',
+    title: 'Atlas: alleen "Oké." en eerst checken voor hij verplaatst',
+    items: [
+      { area: 'app', text: "Atlas zegt vóór iets op je scherm alleen nog \"Oké.\", ook midden in een gesprek, en meldt pas dat iets gelukt is als het echt gelukt is." },
+      { area: 'taken', text: "Vraag je Atlas iets te verplaatsen, dan kijkt hij eerst of er die dag ruimte is en verandert hij alleen wat jij noemt; anders stelt hij een moment voor dat past." },
+    ],
+  },
+  {
     id: 84,
     date: '2026-12-01',
     title: 'Atlas motiveert bij elk advies',
