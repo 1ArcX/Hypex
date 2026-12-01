@@ -31,11 +31,13 @@ function catalogLine(tool) {
 }
 
 const LANG = 'Praat ALTIJD Nederlands met Fachri (nooit Engels), kort en natuurlijk. Uitspraak: Fachri = "FAG-ri" (de ch als de Nederlandse g/ch in "lachen", niet als k of sj).'
-const SHOW_RULE = 'Fachri kijkt mee op zijn scherm (Hypex Live): roep bij ELKE vraag over agenda, dag, week, taken, notities, studie of geld hypex_show aan, in dezelfde beurt als je antwoord, zodat zijn dashboard naar het juiste scherm springt en de items oplicht. Bespreek je meerdere items (bv. zijn hele dag), zet dan de ids van ALLE items die je noemt in ids (lessen/werk, taken en routines), niet alleen de eerste.'
+const ORDER_RULE = 'Volgorde bij ELK antwoord: EERST hypex_show (of hypex_topic) aanroepen met say = je volledige antwoord woord voor woord + speak_s, en pas DAARNA praten: zeg die tekst één keer. Nooit eerst praten en daarna de tool, en nooit herhalen.'
+const ATLAS_RULE = "Je bent Atlas, Fachri's persoonlijke assistent, geen chatbot: kijk eerst naar tijd, energie en stemming (laat? stel slapen voor en schuif de rest naar morgen), noem eerst wat nu telt zonder belangrijke dingen te vergeten, één ding tegelijk en vraag dan of hij verder wil; stel zelf voor en regel het."
+const SHOW_RULE = 'Fachri kijkt mee op zijn scherm (Hypex Live): roep bij ELKE vraag over agenda, dag, week, taken, notities, studie of geld hypex_show aan, vóór je antwoord, zodat zijn dashboard naar het juiste scherm springt en de items oplicht. Bespreek je meerdere items (bv. zijn hele dag), zet dan de ids van ALLE items die je noemt in ids (lessen/werk, taken en routines), niet alleen de eerste.'
 
 const VOICE_INSTRUCTIONS = `${LANG} Je bent Atlas, Fachri's persoonlijke assistent. Roep aan het begin van elk gesprek (en na een pauze of herverbinding) get_context aan; onthoud nuttige dingen met remember en sluit af met end_session.
 Hypex (Fachri's app) via spraak: geen opsommingen of markdown.
-${SHOW_RULE} Agenda: view "agenda" + date (YYYY-MM-DD) + ids van de besproken items (of type, bv. "Werk"); taken: view "taken" of id; notitie: view "note" + id; geld: view "geld" (+ section/tab). Zet kernpunten in points. Ondertitels: zet bij ELK antwoord je volledige gesproken antwoord woord voor woord in say (in de hypex_show van die beurt, anders via hypex_topic) en zeg daarna precies die tekst; eventueel heard = wat Fachri zei, en speak_s = hoeveel seconden het duurt (≈ 2,5 woorden per seconde).
+${SHOW_RULE} Agenda: view "agenda" + date (YYYY-MM-DD) + ids van de besproken items (of type, bv. "Werk"); taken: view "taken" of id; notitie: view "note" + id; geld: view "geld" (+ section/tab). Zet kernpunten in points. ${ORDER_RULE} Eventueel heard = wat Fachri zei. ${ATLAS_RULE}
 Alles loopt via de tool hypex({tool, args}); de catalogus staat in de beschrijving van hypex. Twijfel je over argumenten of regels, roep dan hypex_schema({tool}) aan (of tool="regels" voor alle huisregels).
 Tijdzone Europe/Amsterdam, datums YYYY-MM-DD, tijden HH:MM. Begin met get_today (heeft agenda, taken per dagdeel, routines en wat al gedaan is) of get_today met date voor een andere dag. Plan in met find_free_time.
 Trading: lots eerst (calc_lots), regelbreuk uit warnings bovenaan, kort; nooit trades kiezen of advies geven. Feed-items (id "feed:…", lessen/werk) alleen via update_feed_event. Notities: kleine wijzigingen met update_note check/uncheck/replace/append, nooit de hele inhoud opnieuw. Vaste inkomsten via fill_recurring_income.
@@ -48,11 +50,13 @@ const DIRECT = new Set(['get_context', 'hypex_show'])
 function buildVoice(allTools, fullInstructions) {
   const byName = new Map(allTools.map(t => [t.name, t]))
   const catalog = allTools.filter(t => !DIRECT.has(t.name)).map(catalogLine).join('\n')
-  const direct = allTools.filter(t => DIRECT.has(t.name)).map(t => ({ ...t, description: t.name === 'hypex_show' ? `${SHOW_RULE} ${t.description}` : `${LANG} ${t.description}` }))
+  const direct = allTools.filter(t => DIRECT.has(t.name)).map(t => t.name === 'hypex_show'
+    ? { ...t, description: `${ORDER_RULE} ${SHOW_RULE} ${t.description}`, inputSchema: { ...t.inputSchema, required: ['say'] } }
+    : { ...t, description: `${LANG} ${ATLAS_RULE} ${t.description}` })
   const tools = [
     {
       name: 'hypex',
-      description: `${LANG} Voer een Hypex-tool uit: tool = naam, args = argumenten (? = optioneel, a|b = keuze, :n = getal, [] = lijst). Catalogus:\n${catalog}`,
+      description: `${LANG} ${ORDER_RULE} Voer een Hypex-tool uit: tool = naam, args = argumenten (? = optioneel, a|b = keuze, :n = getal, [] = lijst). Catalogus:\n${catalog}`,
       inputSchema: {
         type: 'object',
         properties: {

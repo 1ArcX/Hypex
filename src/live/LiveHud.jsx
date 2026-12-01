@@ -18,7 +18,8 @@ export { LiveOrb }
 
 const WHISPER_MS = 8000
 const ACTION_MS = 2600
-const LEAD_MS = 900   // Claude begint pas te praten na het tool-resultaat
+const LEAD_MS = 300   // Claude begint te praten zodra het tool-resultaat binnen is
+const MIN_WPS = 3.2   // nooit trager dan dit tonen (liever iets voor dan achter de stem)
 const TAIL_WORDS = 24 // zoveel woorden blijven als ondertitel in beeld
 const JARVIS_KEY = 'hypex_jarvis_hud'
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
@@ -119,8 +120,10 @@ function AtlasIsland({ onClose }) {
   const whisper = !expanded && (speaking || toasts.length > 0)
   // Woorden verschijnen in Claude's spreektempo (duur − marge), zoals echte ondertitels: alleen het laatste stuk in beeld
   const words = useMemo(() => String(subs[0]?.say || '').trim().split(/\s+/).filter(Boolean), [subs[0]?.say])
-  const speechMs = Math.max(1000, subMs - 3000)
-  const shown = speaking ? Math.max(1, Math.min(words.length, Math.ceil((now - lastSubAt - LEAD_MS) / speechMs * words.length))) : words.length
+  const speechMs = Math.min(Math.max(1000, subMs - 3000), (words.length / MIN_WPS) * 1000)
+  let shown = speaking ? Math.max(1, Math.min(words.length, Math.ceil((now - lastSubAt - LEAD_MS) / speechMs * words.length))) : words.length
+  // Hele zin tonen zodra hij begint: zo loopt de tekst nooit achter de stem aan
+  while (speaking && shown < words.length && !/[.!?…]$/.test(words[shown - 1])) shown++
   const tail = words.slice(Math.max(0, shown - TAIL_WORDS), shown).join(' ')
   const size = expanded ? 'expanded' : whisper || mode !== 'standby' ? 'whisper' : 'pill'
 
