@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 83,
+    date: '2026-12-01',
+    title: 'Atlas: kort "Even." en dan meteen laten zien',
+    items: [
+      { area: 'app', text: "Vóór hij iets op je scherm zet zegt Atlas hooguit \"Even.\" en springt Dash meteen mee; de uitleg komt daarna. Vraagt hij een notitie zonder te zeggen welke, dan opent Dash je notities in plaats van een fout te geven." },
+    ],
+  },
+  {
     id: 82,
     date: '2026-12-01',
     title: 'Atlas: eerst tonen en uit zichzelf motiveren',

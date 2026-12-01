@@ -94,7 +94,7 @@ const SPEAK = { type: 'number', description: 'Hoe lang je gesproken antwoord ong
 const TOOLS = [
   {
     name: 'hypex_show',
-    description: 'Hypex Live: laat in de app zien waar het gesprek over gaat. Roep dit aan VÓÓR je iets zegt (zeg niets vóór deze tool, ook geen "ik haal het even op"). Verandert niets, geen bevestiging nodig. '
+    description: 'Hypex Live: laat in de app zien waar het gesprek over gaat. Roep dit aan vóór je antwoord: zeg ervoor hooguit één kort woord ("Even."), geen uitleg. Verandert niets, geen bevestiging nodig. '
       + 'Combineer alles in één aanroep (ook onderwerp/punten). Agenda op pc = weekweergave met de dag opgelicht. '
       + 'section = zichtbare kaarttitel(s) om op te lichten, bv. dashboard: Vandaag, Volgende, Geld, Werkuren, Deadlines, Nog in te plannen, Komende dagen; '
       + 'recap: De dag in uren, Gepland tegenover gedaan, Studeren, Doelen voor vandaag; geld: Nog over deze maand, Vandaag, Deze week, Inkomsten, Prognose, Spaarstreak, Rekeningen. '
@@ -151,7 +151,9 @@ async function callTool(uid, name, args = {}) {
   if (name === 'hypex_show') {
     if (args.date && !isDay(args.date)) throw new Error('date moet YYYY-MM-DD zijn')
     if (args.to && !isDay(args.to)) throw new Error('to moet YYYY-MM-DD zijn')
-    if ((args.view === 'task' || args.view === 'note') && !args.id) throw new Error('id is nodig om een taak of notitie te openen')
+    // Notitie/taak zonder id: niet falen maar de notities/takenlijst tonen (en Claude laten weten dat het id nodig is)
+    let fallback = null
+    if ((args.view === 'task' || args.view === 'note') && !args.id) { fallback = args.view === 'note' ? 'notities' : 'taken'; args = { ...args, view: fallback } }
     if (args.slot && (!isHm(args.slot.start) || !isHm(args.slot.end))) throw new Error('slot moet { start: HH:MM, end: HH:MM } zijn')
     if (args.proposal && !args.slot) throw new Error('proposal heeft een slot nodig')
     if ((args.slot || args.proposal) && !args.date) throw new Error('slot/proposal heeft een date nodig')
@@ -166,6 +168,7 @@ async function callTool(uid, name, args = {}) {
       lines: Array.isArray(args.lines) ? args.lines.map(String).slice(0, 12) : undefined,
     } : null
     const ok = await broadcast(uid, [show, topicOf(args)])
+    if (fallback) return { ok, let_op: `Geen id meegegeven: ${fallback} geopend. Geef de volgende keer het id van de ${fallback === 'notities' ? 'notitie' : 'taak'} mee.`, ...(args.say ? { nu: 'Spreek nu je say-tekst één keer uit.' } : {}) }
     return args.say ? { ok, nu: 'Spreek nu je say-tekst één keer uit. Heb je al iets gezegd, herhaal het dan niet.' } : { ok }
   }
   if (name === 'hypex_topic') {
