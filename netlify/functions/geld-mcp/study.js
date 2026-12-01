@@ -488,6 +488,7 @@ async function callTool(sb, uid, name, args = {}) {
       daily_goals: { done: goalsDone, total: goalsTotal },
       did: { ...act, focus_sessions: undefined, agenda: undefined },
       vs_prev_week: { focus_hours: [hours(act.focus_minutes), hours(prevAct.focus_minutes)], tasks_done: [act.tasks_done.length, prevAct.tasks_done.length], work_hours: [act.work_hours, prevAct.work_hours], spent: [act.spent, prevAct.spent] },
+      week_score: await require('./weekscore').weekScore(sb, uid, mon).catch(() => null),
     }
   }
 

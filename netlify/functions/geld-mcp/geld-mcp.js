@@ -14,6 +14,7 @@ const { processTransaction, unlinkExpense, atmCounterparty, normalizeCounterpart
 const bankSync = require('../bank/bank') // sync_bank: nieuwe ING-transacties ophalen zonder dat de app open is
 const planner = require('./planner') // agenda, werkuren, taken, notities (Hypex-connector)
 const atlas = require('./atlas') // Atlas: briefing (get_context) + geheugen tussen chats
+const trading = require('./trading') // Hypex Trading: journal, outlook, nieuws, Porsche-geldstromen
 const study = require('./study') // Focus (vakken, studiesessies) + Recap
 const live = require('./live') // Hypex Live: seintjes naar de geopende app (Realtime)
 const recurring = require('./recurring') // terugkerend inkomen invullen (knop "Invullen" in Inkomsten & sparen)
@@ -474,6 +475,7 @@ async function callToolInner(uid, name, args) {
   if (planner.NAMES.has(name)) return planner.callTool(supabase, uid, name, args)
   if (study.NAMES.has(name)) return study.callTool(supabase, uid, name, args)
   if (atlas.NAMES.has(name)) return atlas.callTool(supabase, uid, name, args)
+  if (trading.NAMES.has(name)) return trading.callTool(supabase, uid, name, args)
   if (name === 'get_overview') return overview(uid, args.month)
   if (name === 'get_budget_config') {
     const cfg = await getConfig(uid)
@@ -694,8 +696,10 @@ ${live.INSTRUCTIONS}
 
 ${study.INSTRUCTIONS}
 
+${trading.INSTRUCTIONS}
+
 ${GELD_INSTRUCTIONS}`
-const ALL_TOOLS = [...atlas.TOOLS, ...planner.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
+const ALL_TOOLS = [...atlas.TOOLS, ...planner.TOOLS, ...trading.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
 // Spraakmodus: zelfde tools achter één `hypex`-tool met korte catalogus (zie voice.js)
 const VOICE = require('./voice').buildVoice(ALL_TOOLS, INSTRUCTIONS)
 

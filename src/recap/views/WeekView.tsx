@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { loadWeekScore, PART_LABEL, WEIGHTS, type Part } from '../lib/weekScore'
 import { CalendarCheck, CheckSquare, ChevronLeft, ChevronRight, PenLine, Smile, Sparkles, Star, Target, Timer, Zap } from 'lucide-react'
 import { Card, CardHeader, KpiTile } from '../components/ui'
 import { addDays, DAYS_SHORT, fmtDur, MONTHS_SHORT, parseDay, todayISO } from '../../focus/lib/format'
@@ -34,7 +35,7 @@ export function defaultWeek(byKey: Record<string, Recap>, today = todayISO()) {
   return byKey[recapKey('week', prev)] ? thisMonday : prev
 }
 
-export default function WeekView({ activity }: { activity: Activity }) {
+export default function WeekView({ activity, userId }: { activity: Activity; userId?: string }) {
   const byKey = useRecapStore(s => s.byKey)
   const save = useRecapStore(s => s.save)
   const noteMissing = useRecapStore(s => s.noteMissing)
@@ -98,6 +99,7 @@ export default function WeekView({ activity }: { activity: Activity }) {
 
       <div className="rc-cols">
         <div className="rc-col">
+          {userId && <WeekScoreCard userId={userId} monday={monday} />}
           {goalSource?.note_next?.trim() && <NoteCard title="Van jezelf, vorige week" text={goalSource.note_next} />}
 
           <Card>
@@ -173,5 +175,35 @@ export default function WeekView({ activity }: { activity: Activity }) {
         </div>
       </div>
     </div>
+  )
+}
+
+/** Weekscore: één cijfer 0–10 voor hoe locked-in de week was (zelfde formule als de connector, src/recap/lib/weekScore.ts). */
+function WeekScoreCard({ userId, monday }: { userId: string; monday: string }) {
+  const [cur, setCur] = useState<{ score: number; parts: Record<Part, number> } | null>(null)
+  const [prev, setPrev] = useState<number | null>(null)
+  useEffect(() => {
+    let off = false
+    Promise.all([loadWeekScore(userId, monday), loadWeekScore(userId, addDays(monday, -7))]).then(([a, b]) => { if (!off) { setCur(a); setPrev(b?.score ?? null) } })
+    return () => { off = true }
+  }, [userId, monday])
+  if (!cur) return null
+  const diff = prev == null ? null : Math.round((cur.score - prev) * 10) / 10
+  return (
+    <Card className="glow-bg" style={{ '--glow': 'var(--accent)' } as React.CSSProperties}>
+      <CardHeader icon={Zap} title="Weekscore" action={diff != null ? <span className="rc-hint tnum">{diff > 0 ? '↑' : diff < 0 ? '↓' : '='} {Math.abs(diff)} t.o.v. vorige week</span> : undefined} />
+      <p className="t-kpi tnum" style={{ margin: '0 0 10px' }}>{cur.score}<span className="rc-hint" style={{ fontSize: 14 }}> / 10</span></p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        {(Object.keys(WEIGHTS) as Part[]).map(k => (
+          <div key={k} style={{ display: 'grid', gridTemplateColumns: '130px 1fr 32px', alignItems: 'center', gap: 8, fontSize: 12 }}>
+            <span style={{ color: 'var(--c-text-2)' }}>{PART_LABEL[k]}</span>
+            <span style={{ height: 6, borderRadius: 99, background: 'var(--c-surface-3)', overflow: 'hidden' }}>
+              <span style={{ display: 'block', height: '100%', width: `${cur.parts[k] * 10}%`, background: cur.parts[k] >= 7 ? 'var(--c-success)' : cur.parts[k] >= 4 ? 'var(--accent)' : 'var(--c-danger)', borderRadius: 99 }} />
+            </span>
+            <b className="tnum" style={{ textAlign: 'right' }}>{cur.parts[k]}</b>
+          </div>
+        ))}
+      </div>
+    </Card>
   )
 }

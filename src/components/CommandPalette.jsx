@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { Search, Home, Calendar, CheckSquare, Timer, FileText, BarChart2, Briefcase, Wallet, Plus, CornerDownLeft, StickyNote, NotebookPen } from 'lucide-react'
+import { Search, Home, Calendar, CheckSquare, Timer, FileText, BarChart2, Briefcase, Wallet, Plus, CornerDownLeft, StickyNote, NotebookPen, LineChart } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { taskCategory, eventCategory, categoryColor } from '../utils/category'
 import { eventDisplay } from '../utils/eventTitle'
@@ -17,6 +17,7 @@ const PAGES = [
   { id: 'statistieken', label: 'Statistieken', Icon: BarChart2 },
   { id: 'jumbo',        label: 'Jumbo',        Icon: Briefcase, access: 'jumbo' },
   { id: 'geld',         label: 'Geld',         Icon: Wallet,    access: 'admin' },
+  { id: 'trading',      label: 'Trading',      Icon: LineChart, access: 'admin' },
   // Hypex AI: INACTIVE (uit de navigatie)
 ]
 

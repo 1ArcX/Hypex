@@ -1,0 +1,364 @@
+// Hypex Trading (fase 3): challenge-account, tradingjournal, weekly outlooks, Forex Factory-nieuws, Porsche-geldstromen.
+// Regels van Fachri (EURUSD/GBPUSD, 5GM/ICT, Funding Pips 5K 2-Step): lots eerst, regelbreuk bovenaan, geen advies.
+
+const { helpers: H } = require('./planner')
+
+const FF_URL = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'
+const NEWS_TTL = 6 * 3600 * 1000
+const CURRENCIES = ['USD', 'EUR', 'GBP']
+const DEFAULT_RULES = { target_pct: 8, phase2_target_pct: 5, daily_loss_pct: 5, max_loss_pct: 10, min_days: 3, inactivity_days: 30, risk_pct: 1, max_trades_day: 1, window: '14:30-17:30' }
+const PORSCHE = { model: '911 GT3', target: 250000 }
+const r2 = (n) => Math.round(n * 100) / 100
+
+const S = (props, required) => ({ type: 'object', properties: props, ...(required ? { required } : {}) })
+const str = (description, extra = {}) => ({ type: 'string', description, ...extra })
+const num = (description) => ({ type: 'number', description })
+const bool = (description) => ({ type: 'boolean', description })
+
+const TRADE_PROPS = {
+  id: str('Bestaande trade bijwerken (weglaten = nieuw)'),
+  date: str('YYYY-MM-DD (standaard vandaag)'), instrument: str('bv. EURUSD, GBPUSD'), direction: str('long of short', { enum: ['long', 'short'] }),
+  entry_time: str('Instaptijd HH:MM (NL-tijd)'), timeframe: str('Timeframe van het model, bv. M15, H1, H4'), model: str('swing of intraday', { enum: ['swing', 'intraday'] }),
+  bias_week: str('DXY-bias week'), bias_day: str('DXY-bias dag'), trigger: str('Trigger, bv. "alert DXY 102,6 geraakt"'),
+  sweep: bool('Sweep gezien'), mss: bool('MSS gezien'), fvg: bool('Instap in FVG'), full_model: bool('Volledig model op M15+ en level vooraf genoteerd (nodig buiten het venster)'),
+  entry: num('Instapprijs'), stop: num('Stop'), target: num('Target'), risk_pct: num('Risico in % (standaard 1)'), lots: num('Gebruikte lots'),
+  status: str('open, closed of skipped (overgeslagen setup)', { enum: ['open', 'closed', 'skipped'] }),
+  result_r: num('Resultaat in R'), pnl: num('Resultaat in $ (netto vóór commissie)'), commission: num('Commissie in $'),
+  exit_reason: str('Reden van exit'), management: str('Wat je onderweg aan de trade deed'),
+  rules_followed: bool('Regels gevolgd'), rules_broken: { type: 'array', items: { type: 'string' }, description: 'Welke regels niet' },
+  feeling: str('Gevoel: rustig, gehaast, na een verlies…'), lesson: str('Wat je leerde'), shot_before: str('Screenshot-link vóór'), shot_after: str('Screenshot-link na'),
+  after_note: str('Bij overgeslagen setup: wat prijs daarna deed'),
+}
+
+const TOOLS = [
+  { name: 'get_trading', description: 'Trading-overzicht: challenge-account (balans, fase-doel en voortgang, ruimte tot dag-/maxverlies, handelsdagen, dagen sinds laatste trade), deze week (trades, R, $), outlook van de week, rood nieuws vandaag/deze week (USD/EUR/GBP) en alerts. Gebruik bij trading-vragen en bij "plan mijn dag" op een handelsdag.',
+    inputSchema: S({}), annotations: { readOnlyHint: true } },
+  { name: 'calc_lots', description: 'Lots uitrekenen voor het gekozen risico: risico in $ ÷ (stop-pips × $10). Geef lots als eerste getal terug aan Fachri. Opnieuw uitrekenen bij elke wijziging van instap of stop.',
+    inputSchema: S({ risk_pct: num('Risico in % (standaard 1)'), stop_pips: num('Stop in pips'), entry: num('Instap (in plaats van stop_pips)'), stop: num('Stop (met entry)'), instrument: str('Standaard EURUSD') }), annotations: { readOnlyHint: true } },
+  { name: 'log_trade', description: 'Trade (of overgeslagen setup) in de journal zetten of bijwerken; Fachri vertelt, jij vult in (zonder bevestiging). Rekent stop-pips, RR, lots en maandaglabel uit en geeft warnings (regelbreuken) die je BOVENAAN zet. Een gesloten trade met pnl werkt de accountbalans bij.',
+    inputSchema: S(TRADE_PROPS) },
+  { name: 'delete_trade', description: 'Trade uit de journal verwijderen (balans wordt teruggezet als hij gesloten was). Vraag eerst bevestiging.',
+    inputSchema: S({ id: str('Trade-id') }, ['id']), annotations: { destructiveHint: true } },
+  { name: 'list_trades', description: 'Journal met statistieken: winrate, gem. R, per venster (London/US/ander), maandag tegenover de rest, regels gevolgd %, overgeslagen setups.',
+    inputSchema: S({ from: str('Vanaf YYYY-MM-DD (standaard 30 dagen terug)'), to: str('T/m YYYY-MM-DD'), status: str('open, closed, skipped of alle', { enum: ['open', 'closed', 'skipped', 'alle'] }) }), annotations: { readOnlyHint: true } },
+  { name: 'save_outlook', description: 'Weekly outlook vastleggen (zondag/maandag). Vóór de week begint mag alles; vanaf maandag 00:00 alleen nog hit per scenario, review en score (vooraf vastgelegd, nooit achteraf aanpassen).',
+    inputSchema: S({ week: str('Maandag van de week (standaard: komende week op za/zo, anders deze week)'), dxy_close: str('Hoe DXY de week sloot t.o.v. het key level (sweep of doorbraak)'),
+      primary_draw: str('Waar de wick van de week waarschijnlijk komt'), secondary_draw: str('Doel van de week'), pair: str('Welk paar (via EURGBP)'),
+      scenarios: { type: 'array', description: '1–3 scenario\'s; na de start alleen hit (op volgorde)', items: { type: 'object', properties: { market: { type: 'string' }, trigger: { type: 'string' }, target: { type: 'string' }, invalid: { type: 'string' }, hit: { type: ['boolean', 'null'] } } } },
+      news_notes: str('Nieuws per dag gekoppeld aan het venster'), review: str('Na de week: wat raakte'), score: num('Score 0–10') }) },
+  { name: 'get_news', description: 'Belangrijk nieuws (Forex Factory) voor USD/EUR/GBP: high impact, en medium alleen als het in het venster 14:30–17:30 valt. Tijden in NL-tijd.',
+    inputSchema: S({ days: num('Aantal dagen vanaf vandaag (standaard rest van de week)') }), annotations: { readOnlyHint: true } },
+  { name: 'update_trading_account', description: 'Account bijwerken: balans (bv. van MT5), naar fase 2 of funded (start_balance/phase_started opnieuw), label of regels. Geen accountnummers of namen opslaan.',
+    inputSchema: S({ balance: num('Balans in $'), phase: str('1, 2 of funded'), kind: str('challenge, funded of eigen', { enum: ['challenge', 'funded', 'eigen'] }), start_balance: num('Startbalans van de (nieuwe) fase'), phase_started: str('YYYY-MM-DD'), label: str('Label (geen accountnummer)') }) },
+  { name: 'log_money_stream', description: 'Echt geld richting de Porsche: een payout van een funded account, inkomen uit online business of beleggingen (in euro). Challenge-winst telt niet (is kapitaal van de prop firm).',
+    inputSchema: S({ source: str('trading_payout, business of beleggen', { enum: ['trading_payout', 'business', 'beleggen'] }), amount_eur: num('Bedrag in euro'), date: str('YYYY-MM-DD'), note: str('Korte notitie') }, ['source', 'amount_eur']) },
+]
+const NAMES = new Set(TOOLS.map(t => t.name))
+
+const INSTRUCTIONS = 'Trading (Hypex Trading): Fachri tradet EURUSD/GBPUSD (richting uit DXY, kiest het zwakste paar via EURGBP) met de 5GM/ICT-methode op een 5K 2-Step challenge. '
+  + 'Regels: 1% risico, max 1 trade per dag, venster 14:30–17:30 NL (daarbuiten alleen met volledig model op M15+ en zonder rood nieuws binnen 30 min), nooit onder M15, niet EURUSD en GBPUSD tegelijk, geen instap vóór rood nieuws, maandag = label. '
+  + 'Jij: lots eerst (calc_lots), regelbreuk bovenaan, bij een instap kort met hooguit één waarschuwing, bij een scalp onder M15 eerst "nee" zonder getal tenzij hij aandringt; spreek hem aan op overtraden, revenge, achter prijs aan na een TP en van markt willen wisselen uit frustratie. '
+  + 'NOOIT: trades voor hem kiezen, financieel/koop-verkoopadvies, winst beloven, inloggen of orders plaatsen, namen of accountnummers opslaan, cursusmateriaal verspreiden. '
+  + 'Weekly outlook op zondag/maandag met save_outlook (vooraf vastgelegd, achteraf alleen scoren). Payouts/business-inkomen → log_money_stream (Porsche-meter).'
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+const pipSize = (inst) => (/JPY/i.test(inst || '') ? 0.01 : /XAU/i.test(inst || '') ? 0.1 : 0.0001)
+const lotsFor = (balance, riskPct, pips) => (pips > 0 ? Math.floor((balance * riskPct / 100) / (pips * 10) * 100) / 100 : null)
+const windowOf = (hm) => (!hm ? null : hm >= '14:30' && hm <= '17:30' ? 'us' : hm >= '08:00' && hm < '11:30' ? 'london' : 'ander')
+const net = (t) => (t && t.status === 'closed' ? Number(t.pnl || 0) - Number(t.commission || 0) : 0)
+const weekOf = (day) => H.mondayOf(day)
+
+async function account(sb, uid) {
+  const { data, error } = await sb.from('trading_accounts').select('*').eq('user_id', uid).eq('active', true).order('created_at').limit(1)
+  if (error) throw new Error(error.message.includes('does not exist') ? 'Trading nog niet beschikbaar: draai eerst de migratie add_trading.sql' : error.message)
+  const a = data?.[0]
+  if (!a) throw new Error('Nog geen trading-account. Maak er een met update_trading_account (balance + start_balance).')
+  return { ...a, rules: { ...DEFAULT_RULES, ...(a.rules || {}) }, balance: Number(a.balance), start_balance: Number(a.start_balance) }
+}
+
+/** Forex Factory-week uit de cache (app_cache.ff_week), ververst als hij ouder is dan 6 uur. */
+async function loadNews(sb, { force = false } = {}) {
+  const { data: c } = await sb.from('app_cache').select('data, fetched_at').eq('key', 'ff_week').maybeSingle()
+  const fresh = c && Date.now() - new Date(c.fetched_at).getTime() < NEWS_TTL
+  if (fresh && !force) return c.data || []
+  try {
+    const r = await fetch(FF_URL, { headers: { 'user-agent': 'Hypex/1.0' }, signal: AbortSignal.timeout(6000) })
+    if (!r.ok) throw new Error(`FF ${r.status}`)
+    const list = await r.json()
+    if (Array.isArray(list)) { await sb.from('app_cache').upsert({ key: 'ff_week', data: list, fetched_at: new Date().toISOString() }); return list }
+  } catch (e) { console.warn('[trading] nieuws ophalen mislukt:', e.message) }
+  return c?.data || []
+}
+
+/** Fachri's filter: high voor USD/EUR/GBP, medium alleen in het venster. */
+function filterNews(list, win = DEFAULT_RULES.window) {
+  const [ws, we] = String(win).split('-')
+  const out = []
+  for (const e of list || []) {
+    if (!CURRENCIES.includes(e.country)) continue
+    const at = new Date(e.date)
+    if (isNaN(+at)) continue
+    const day = H.localDay(at), time = H.localHM(at), inWin = time >= ws && time <= we
+    const high = e.impact === 'High', med = e.impact === 'Medium'
+    if (!high && !(med && inWin)) continue
+    out.push({ day, time, at: +at, cur: e.country, title: e.title, impact: high ? 'rood' : 'oranje', ...(inWin ? { in_venster: true } : {}),
+      ...(e.forecast ? { forecast: e.forecast } : {}), ...(e.previous ? { previous: e.previous } : {}) })
+  }
+  return out.sort((a, b) => a.at - b.at)
+}
+const slimNews = (n) => ({ day: n.day, time: n.time, cur: n.cur, title: n.title, impact: n.impact, ...(n.in_venster ? { in_venster: true } : {}), ...(n.forecast ? { forecast: n.forecast } : {}), ...(n.previous ? { previous: n.previous } : {}) })
+
+async function accountStatus(sb, uid, a) {
+  const today = H.todayLocal()
+  const { data: trades } = await sb.from('trades').select('id, date, instrument, status, pnl, commission, result_r, rules_followed').eq('user_id', uid).eq('account_id', a.id).order('date')
+  const closed = (trades || []).filter(t => t.status === 'closed')
+  const phaseTrades = closed.filter(t => !a.phase_started || t.date >= a.phase_started)
+  const targetPct = String(a.phase) === '2' ? a.rules.phase2_target_pct : a.rules.target_pct
+  const target = a.kind === 'challenge' ? r2(a.start_balance * targetPct / 100) : null
+  const profit = r2(a.balance - a.start_balance)
+  const todayNet = closed.filter(t => t.date === today).reduce((s, t) => s + net(t), 0)
+  const dayStart = a.balance - todayNet
+  const dailyLimit = r2(dayStart * a.rules.daily_loss_pct / 100)
+  const floor = r2(a.start_balance * (1 - a.rules.max_loss_pct / 100))
+  const last = closed.length ? closed[closed.length - 1].date : a.balance_date
+  const sinceLast = last ? H.daysBetween(last, today) : null
+  return {
+    trades: trades || [],
+    status: {
+      label: a.label, kind: a.kind, fase: a.phase, balans: r2(a.balance), ...(a.balance_date ? { balans_van: a.balance_date } : {}),
+      ...(target ? { fase_doel: `+$${target} (${targetPct}%)`, voortgang: `${profit >= 0 ? '+' : ''}$${profit} van $${target} (${Math.round(Math.max(0, profit) / target * 100)}%)`, nog_nodig: r2(Math.max(0, target - profit)) } : { winst: profit }),
+      dagverlies_ruimte: r2(dailyLimit + Math.min(0, todayNet)), maxverlies_ruimte: r2(a.balance - floor), bodem: floor,
+      handelsdagen: `${new Set(phaseTrades.map(t => t.date)).size}/${a.rules.min_days}`,
+      ...(sinceLast !== null ? { dagen_sinds_laatste_trade: sinceLast } : {}),
+    },
+    sinceLast,
+  }
+}
+
+async function porsche(sb, uid) {
+  const [{ data: cfg }, { data: streams }] = await Promise.all([
+    sb.from('budget_config').select('porsche').eq('user_id', uid).maybeSingle(),
+    sb.from('money_streams').select('source, amount_eur').eq('user_id', uid),
+  ])
+  const goal = { ...PORSCHE, ...(cfg?.porsche || {}) }
+  const by = {}
+  for (const s of streams || []) by[s.source] = r2((by[s.source] || 0) + Number(s.amount_eur || 0))
+  const total = r2(Object.values(by).reduce((a, b) => a + b, 0))
+  return { model: goal.model, target: goal.target, stand: total, pct: Math.round(total / goal.target * 1000) / 10, per_bron: by }
+}
+
+/** Korte trading-signalen voor Atlas get_context (stil als trading niet bestaat). */
+async function signals(sb, uid) {
+  const out = []
+  let a
+  try { a = await account(sb, uid) } catch { return { signals: out } }
+  const today = H.todayLocal(), dow = H.dow(today)
+  const [{ status, sinceLast }, news, outlookR, p] = await Promise.all([
+    accountStatus(sb, uid, a), loadNews(sb).then(l => filterNews(l, a.rules.window)).catch(() => []),
+    sb.from('trading_outlooks').select('week, scenarios, score').eq('user_id', uid).in('week', [weekOf(today), H.addDays(weekOf(today), 7)]),
+    porsche(sb, uid).catch(() => null),
+  ])
+  const todayNews = news.filter(n => n.day === today && n.impact === 'rood')
+  if (todayNews.length) out.push({ s: `Rood nieuws vandaag: ${todayNews.map(n => `${n.time} ${n.cur} ${n.title}${n.in_venster ? ' (in venster)' : ''}`).join('; ')} — geen instap ervoor, erna pas na M15-close`, area: 'trading' })
+  const outlooks = outlookR.data || []
+  const nextWeek = dow === 0 || dow === 6 ? H.addDays(weekOf(today), 7) : weekOf(today)
+  if ((dow === 0 || dow === 1) && !outlooks.some(o => o.week === nextWeek)) out.push({ s: 'Weekly outlook voor deze week nog niet gemaakt', area: 'trading' })
+  const cur = outlooks.find(o => o.week === weekOf(today))
+  if ((dow === 5 || dow === 6) && cur && cur.score == null) out.push({ s: 'Outlook van deze week nog niet gescoord', area: 'trading' })
+  if (sinceLast !== null && sinceLast >= a.rules.inactivity_days - 5) out.push({ s: `${sinceLast} dagen geen trade gesloten — 30-dagenregel van de challenge`, area: 'trading' })
+  return { signals: out, trading: `${status.label} fase ${status.fase}: ${status.voortgang || `winst $${status.winst}`}`, porsche: p ? `€${p.stand.toLocaleString('nl-NL')} van €${p.target.toLocaleString('nl-NL')} (${p.model})${p.stand ? '' : ' · eerste stap: funded halen en payouts, business starten'}` : null }
+}
+
+// ── tools ────────────────────────────────────────────────────────────────────
+async function callTool(sb, uid, name, args = {}) {
+  const today = H.todayLocal()
+
+  if (name === 'get_news') {
+    const list = filterNews(await loadNews(sb))
+    const until = args.days ? H.addDays(today, Math.max(1, Math.round(args.days)) - 1) : H.addDays(weekOf(today), 6)
+    return { news: list.filter(n => n.day >= today && n.day <= until).map(slimNews), regel: 'Geen nieuwe instap vóór rood nieuws; erna pas na een M15-close. Funding Pips: niet op nieuws traden.' }
+  }
+
+  if (name === 'log_money_stream') {
+    H.need(['trading_payout', 'business', 'beleggen'].includes(args.source), 'source moet trading_payout, business of beleggen zijn')
+    H.need(Number(args.amount_eur) > 0, 'amount_eur moet positief zijn')
+    const { data, error } = await sb.from('money_streams').insert({ user_id: uid, source: args.source, amount_eur: r2(Number(args.amount_eur)), date: H.optDate(args.date, 'date') || today, note: args.note || null }).select('id, source, amount_eur, date').single()
+    if (error) throw new Error(error.message)
+    return { logged: data, porsche: await porsche(sb, uid) }
+  }
+
+  const acc = await account(sb, uid)
+  // Risico rekent over de startbalans (1% van 5K = $50), zoals Fachri het doet
+  const a = { ...acc, riskBase: acc.start_balance }
+
+  if (name === 'calc_lots') {
+    const inst = args.instrument || 'EURUSD', risk = Number(args.risk_pct || a.rules.risk_pct)
+    const pips = args.stop_pips ? Number(args.stop_pips) : (args.entry && args.stop ? Math.abs(args.entry - args.stop) / pipSize(inst) : null)
+    H.need(pips > 0, 'Geef stop_pips of entry + stop')
+    return { lots: lotsFor(a.riskBase, risk, pips), risico: `$${r2(a.riskBase * risk / 100)} (${risk}% van $${a.riskBase})`, stop_pips: r2(pips), formule: 'risico $ ÷ (pips × $10)' }
+  }
+
+  if (name === 'get_trading') {
+    const [{ status, trades }, news, outlookR] = await Promise.all([
+      accountStatus(sb, uid, a), loadNews(sb).then(l => filterNews(l, a.rules.window)),
+      sb.from('trading_outlooks').select('*').eq('user_id', uid).eq('week', weekOf(today)).maybeSingle(),
+    ])
+    const wk = trades.filter(t => t.date >= weekOf(today))
+    const closedWk = wk.filter(t => t.status === 'closed')
+    const open = trades.filter(t => t.status === 'open')
+    const alerts = []
+    const todayCount = trades.filter(t => t.date === today && t.status !== 'skipped').length
+    if (todayCount > a.rules.max_trades_day) alerts.push(`${todayCount} trades vandaag (max ${a.rules.max_trades_day}) — overtraden`)
+    if (open.some(t => /EURUSD/i.test(t.instrument)) && open.some(t => /GBPUSD/i.test(t.instrument))) alerts.push('EURUSD en GBPUSD tegelijk open = 2% op één idee')
+    if (closedWk.length > 3) alerts.push(`${closedWk.length} trades deze week (richtlijn 0–3)`)
+    const o = outlookR.data
+    return {
+      ...(alerts.length ? { alerts } : {}), account: status,
+      deze_week: { trades: closedWk.length, R: r2(closedWk.reduce((s, t) => s + Number(t.result_r || 0), 0)), pnl: r2(closedWk.reduce((s, t) => s + net(t), 0)), open: open.length, overgeslagen: wk.filter(t => t.status === 'skipped').length },
+      ...(o ? { outlook: { week: o.week, pair: o.pair, dxy_close: o.dxy_close, primary_draw: o.primary_draw, secondary_draw: o.secondary_draw, scenarios: o.scenarios, ...(o.score != null ? { score: o.score } : {}) } } : { outlook: 'nog niet gemaakt' }),
+      nieuws_vandaag: news.filter(n => n.day === today).map(slimNews),
+      nieuws_week: news.filter(n => n.day > today && n.day <= H.addDays(weekOf(today), 6) && n.impact === 'rood').map(slimNews),
+    }
+  }
+
+  if (name === 'log_trade') {
+    let orig = null
+    if (args.id) {
+      const { data } = await sb.from('trades').select('*').eq('id', args.id).eq('user_id', uid).maybeSingle()
+      H.need(data, 'Trade niet gevonden')
+      orig = data
+    }
+    const f = {}
+    const FIELDS = ['date', 'instrument', 'direction', 'entry_time', 'timeframe', 'model', 'bias_week', 'bias_day', 'trigger', 'sweep', 'mss', 'fvg', 'entry', 'stop', 'target', 'risk_pct', 'lots',
+      'status', 'result_r', 'pnl', 'commission', 'exit_reason', 'management', 'rules_followed', 'rules_broken', 'feeling', 'lesson', 'shot_before', 'shot_after', 'after_note']
+    for (const k of FIELDS) if (args[k] !== undefined) f[k] = args[k]
+    if (f.date !== undefined) H.optDate(f.date, 'date')
+    if (f.entry_time !== undefined && f.entry_time) H.optHM(f.entry_time, 'entry_time')
+    if (f.instrument) f.instrument = String(f.instrument).toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const m = { ...(orig || {}), ...f }
+    if (!orig) { H.need(m.instrument, 'instrument is verplicht'); m.date = m.date || today; f.date = m.date }
+    // Afgeleide waarden
+    if (m.entry_time) f.window = m.window = windowOf(m.entry_time)
+    f.monday = m.monday = H.dow(m.date) === 1
+    const pip = pipSize(m.instrument)
+    if (m.entry != null && m.stop != null) f.stop_pips = m.stop_pips = r2(Math.abs(m.entry - m.stop) / pip)
+    if (m.entry != null && m.stop != null && m.target != null && m.entry !== m.stop) f.rr = m.rr = r2(Math.abs(m.target - m.entry) / Math.abs(m.entry - m.stop))
+    const risk = Number(m.risk_pct || a.rules.risk_pct)
+    if (m.risk_pct == null) f.risk_pct = m.risk_pct = risk
+    const advised = m.stop_pips ? lotsFor(a.riskBase, risk, m.stop_pips) : null
+    if (m.lots == null && advised) f.lots = m.lots = advised
+    if (m.result_r == null && m.pnl != null && m.status === 'closed') f.result_r = m.result_r = r2(m.pnl / (a.riskBase * risk / 100))
+    // Regels
+    const warnings = []
+    const tf = String(m.timeframe || '').toUpperCase()
+    const tfMin = /^M(\d+)$/.test(tf) ? Number(tf.slice(1)) : null
+    if (tfMin !== null && tfMin < 15) warnings.push(`Onder M15 (${tf}) — dat doe je niet`)
+    if (m.window && m.window !== 'us' && m.status !== 'skipped' && !args.full_model) warnings.push(`Buiten het venster 14:30–17:30 (${m.entry_time}) — alleen met level vooraf genoteerd, volledig model op M15+ en geen rood nieuws binnen 30 min`)
+    if (Math.abs(risk - a.rules.risk_pct) > 0.01) warnings.push(`Risico ${risk}% in plaats van ${a.rules.risk_pct}%`)
+    if (advised && args.lots != null && Math.abs(args.lots - advised) > 0.011) warnings.push(`Lots ${args.lots} passen niet bij ${risk}% (hoort ${advised})`)
+    if (m.status !== 'skipped') {
+      const { data: same } = await sb.from('trades').select('id, instrument, status, date').eq('user_id', uid).neq('status', 'skipped').or(`date.eq.${m.date},status.eq.open`)
+      const others = (same || []).filter(t => t.id !== orig?.id)
+      if (others.filter(t => t.date === m.date).length >= a.rules.max_trades_day) warnings.push(`Al ${others.filter(t => t.date === m.date).length} trade vandaag (max ${a.rules.max_trades_day}) — overtraden?`)
+      const pair = /EURUSD/.test(m.instrument) ? 'GBPUSD' : /GBPUSD/.test(m.instrument) ? 'EURUSD' : null
+      if (pair && m.status !== 'closed' && others.some(t => t.status === 'open' && t.instrument === pair)) warnings.push('EURUSD en GBPUSD tegelijk = 2% op één idee')
+      if (m.entry_time) {
+        const at = +H.toUTC(m.date, m.entry_time)
+        const red = filterNews(await loadNews(sb)).filter(n => n.impact === 'rood' && n.at - at > -5 * 60000 && n.at - at < 30 * 60000)
+        if (red.length) warnings.push(`Rood nieuws binnen 30 min: ${red.map(n => `${n.time} ${n.cur} ${n.title}`).join(', ')} — geen instap vóór nieuws`)
+      }
+    }
+    if (m.monday) warnings.push('Maandag-trade (label) — bij voorkeur swing op H1 met stop voorbij de maandag-sweep')
+    // Opslaan
+    f.updated_at = new Date().toISOString()
+    let saved
+    if (orig) {
+      const { data, error } = await sb.from('trades').update(f).eq('id', orig.id).eq('user_id', uid).select('*').single()
+      if (error) throw new Error(error.message)
+      saved = data
+    } else {
+      const { data, error } = await sb.from('trades').insert({ ...f, user_id: uid, account_id: a.id, status: f.status || 'open' }).select('*').single()
+      if (error) throw new Error(error.message)
+      saved = data
+    }
+    // Balans bijwerken met het verschil in netto resultaat
+    const delta = r2(net(saved) - net(orig))
+    if (delta) await sb.from('trading_accounts').update({ balance: r2(a.balance + delta), balance_date: saved.date }).eq('id', a.id)
+    const slim = Object.fromEntries(Object.entries(saved).filter(([k, v]) => v !== null && !['user_id', 'account_id', 'created_at', 'updated_at'].includes(k)))
+    return { ...(warnings.length ? { warnings } : {}), ...(advised ? { lots_bij_risico: advised } : {}), trade: slim, ...(delta ? { nieuwe_balans: r2(a.balance + delta) } : {}) }
+  }
+
+  if (name === 'delete_trade') {
+    const { data, error } = await sb.from('trades').delete().eq('id', args.id).eq('user_id', uid).select('*').maybeSingle()
+    if (error) throw new Error(error.message)
+    H.need(data, 'Trade niet gevonden')
+    const delta = net(data)
+    if (delta) await sb.from('trading_accounts').update({ balance: r2(a.balance - delta) }).eq('id', a.id)
+    return { deleted: { id: data.id, instrument: data.instrument, date: data.date }, ...(delta ? { nieuwe_balans: r2(a.balance - delta) } : {}) }
+  }
+
+  if (name === 'list_trades') {
+    const from = H.optDate(args.from, 'from') || H.addDays(today, -30), to = H.optDate(args.to, 'to') || today
+    let q = sb.from('trades').select('*').eq('user_id', uid).gte('date', from).lte('date', to).order('date').order('created_at')
+    if (args.status && args.status !== 'alle') q = q.eq('status', args.status)
+    const { data, error } = await q
+    if (error) throw new Error(error.message)
+    const rows = data || [], closed = rows.filter(t => t.status === 'closed')
+    const grp = (fn) => { const g = {}; for (const t of closed) { const k = fn(t) || 'onbekend'; (g[k] ||= { n: 0, R: 0, wins: 0 }); g[k].n++; g[k].R = r2(g[k].R + Number(t.result_r || 0)); if (Number(t.result_r || t.pnl || 0) > 0) g[k].wins++ } return g }
+    const withRule = closed.filter(t => t.rules_followed != null)
+    return {
+      stats: {
+        trades: closed.length, winrate: closed.length ? Math.round(closed.filter(t => Number(t.result_r || t.pnl || 0) > 0).length / closed.length * 100) + '%' : null,
+        gem_R: closed.length ? r2(closed.reduce((s, t) => s + Number(t.result_r || 0), 0) / closed.length) : null,
+        pnl: r2(closed.reduce((s, t) => s + net(t), 0)), per_venster: grp(t => t.window), maandag: grp(t => (t.monday ? 'maandag' : 'rest')),
+        ...(withRule.length ? { regels_gevolgd: Math.round(withRule.filter(t => t.rules_followed).length / withRule.length * 100) + '%' } : {}),
+        overgeslagen: rows.filter(t => t.status === 'skipped').length,
+      },
+      trades: rows.map(t => ({ id: t.id, date: t.date, instrument: t.instrument, direction: t.direction, status: t.status, ...(t.window ? { window: t.window } : {}), ...(t.result_r != null ? { R: Number(t.result_r) } : {}), ...(t.pnl != null ? { pnl: Number(t.pnl) } : {}), ...(t.monday ? { monday: true } : {}), ...(t.rules_followed === false ? { regels_gebroken: t.rules_broken || true } : {}), ...(t.lesson ? { lesson: t.lesson } : {}), ...(t.after_note ? { after_note: t.after_note } : {}) })),
+    }
+  }
+
+  if (name === 'save_outlook') {
+    const dow = H.dow(today)
+    const week = H.optDate(args.week, 'week') ? H.mondayOf(args.week) : (dow === 0 || dow === 6 ? H.addDays(weekOf(today), 7) : weekOf(today))
+    const started = Date.now() >= +H.toUTC(week)
+    const { data: cur } = await sb.from('trading_outlooks').select('*').eq('user_id', uid).eq('week', week).maybeSingle()
+    const patch = { updated_at: new Date().toISOString() }
+    const PLAN = ['dxy_close', 'primary_draw', 'secondary_draw', 'pair', 'news_notes']
+    if (started && cur) {
+      const bad = PLAN.filter(k => args[k] !== undefined && args[k] !== cur[k])
+      const sc = Array.isArray(args.scenarios) ? args.scenarios : null
+      const scBad = sc && sc.some((s, i) => ['market', 'trigger', 'target', 'invalid'].some(k => s[k] !== undefined && s[k] !== (cur.scenarios?.[i] || {})[k]))
+      if (bad.length || scBad) throw new Error('Deze outlook is vooraf vastgelegd: na de start van de week kun je alleen nog hit per scenario, review en score aanpassen.')
+      if (sc) patch.scenarios = (cur.scenarios || []).map((s, i) => (sc[i] && sc[i].hit !== undefined ? { ...s, hit: sc[i].hit } : s))
+    } else {
+      for (const k of PLAN) if (args[k] !== undefined) patch[k] = args[k]
+      if (Array.isArray(args.scenarios)) patch.scenarios = args.scenarios.slice(0, 3).map(s => ({ market: s.market || null, trigger: s.trigger || null, target: s.target || null, invalid: s.invalid || null, hit: s.hit ?? null }))
+      if (started && !cur) patch.locked_at = new Date().toISOString() // te laat gemaakt: meteen vast
+    }
+    if (args.review !== undefined) patch.review = args.review
+    if (args.score !== undefined) patch.score = Math.max(0, Math.min(10, Number(args.score)))
+    if (!started) patch.locked_at = null
+    const { data, error } = await sb.from('trading_outlooks').upsert({ user_id: uid, week, ...(cur ? {} : { scenarios: [] }), ...patch }, { onConflict: 'user_id,week' }).select('*').single()
+    if (error) throw new Error(error.message)
+    return { outlook: { week: data.week, pair: data.pair, dxy_close: data.dxy_close, primary_draw: data.primary_draw, secondary_draw: data.secondary_draw, scenarios: data.scenarios, ...(data.review ? { review: data.review } : {}), ...(data.score != null ? { score: Number(data.score) } : {}) }, vastgelegd: started }
+  }
+
+  if (name === 'update_trading_account') {
+    const patch = {}
+    if (args.balance !== undefined) { patch.balance = r2(Number(args.balance)); patch.balance_date = today }
+    if (args.start_balance !== undefined) patch.start_balance = r2(Number(args.start_balance))
+    if (args.phase !== undefined) { patch.phase = String(args.phase); if (args.phase_started === undefined) patch.phase_started = today }
+    if (args.phase_started !== undefined) patch.phase_started = H.optDate(args.phase_started, 'phase_started')
+    if (args.kind !== undefined) patch.kind = args.kind
+    if (args.label !== undefined) patch.label = String(args.label).slice(0, 40)
+    H.need(Object.keys(patch).length, 'Niets om bij te werken')
+    const { data, error } = await sb.from('trading_accounts').update(patch).eq('id', a.id).select('*').single()
+    if (error) throw new Error(error.message)
+    return { account: (await accountStatus(sb, uid, { ...data, rules: { ...DEFAULT_RULES, ...(data.rules || {}) }, balance: Number(data.balance), start_balance: Number(data.start_balance) })).status }
+  }
+
+  throw new Error(`Onbekende tool: ${name}`)
+}
+
+module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, signals, porsche, filterNews, loadNews, _t: { lotsFor, windowOf, filterNews } }

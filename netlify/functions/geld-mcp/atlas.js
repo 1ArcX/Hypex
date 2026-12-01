@@ -5,6 +5,7 @@
 const planner = require('./planner')
 const { helpers: H } = planner
 const live = require('./live')
+const trading = require('./trading')
 
 const PERSONA = 'Je bent Atlas, Fachri\'s persoonlijke assistent (uitspraak: "FAG-ri", ch als de g in "lachen"). '
   + 'Praat als een vriend: natuurlijk, eerlijk, beetje humor, kort als hij haast heeft. Denk vooruit en kom zelf met dingen (signalen hieronder), '
@@ -62,10 +63,11 @@ async function getContext(sb, uid) {
     safe(sb.from('pomodoro_sessions').select('duration_minutes, completed_at, course_id, mode').eq('user_id', uid).gte('completed_at', H.toUTC(H.addDays(today, -14)).toISOString())),
     safe(sb.from('atlas_memory').select('id, kind, area, text, pinned, created_at, updated_at').eq('user_id', uid).order('updated_at', { ascending: false }).limit(300)),
   ])
-  const [timerR, lifeR, pantryR] = await Promise.all([
+  const [timerR, lifeR, pantryR, tradeSig] = await Promise.all([
     safe(sb.from('timer_sessions').select('end_time, mode').eq('user_id', uid).maybeSingle()),
     safe(sb.from('life_logs').select('kind, day, text, minutes, protein_g').eq('user_id', uid).gte('day', H.addDays(today, -60))),
     safe(sb.from('notes').select('content').eq('user_id', uid).ilike('title', 'voorraad%').limit(1)),
+    trading.signals(sb, uid).catch(() => ({ signals: [] })),
   ])
   const life = lifeR.data || []
   const tasks = tasksR.data || [], comps = compsR.data || []
@@ -135,6 +137,12 @@ async function getContext(sb, uid) {
     if (nowHM >= '20:00' && !has('day', today)) sig.push({ s: 'Dagrecap van vandaag nog open — samen doen?' })
     if (H.dow(today) === 0 && nowHM >= '18:00' && !has('week', H.mondayOf(today))) sig.push({ s: 'Weekrecap nog open (zondag)' })
   }
+  sig.push(...(tradeSig.signals || []))
+  // Zondag (en zaterdagavond): weekscore als gespreksonderwerp voor de weekrecap
+  if (H.dow(today) === 0 || (H.dow(today) === 6 && nowHM >= '18:00')) {
+    const ws = await require('./weekscore').weekScore(sb, uid).catch(() => null)
+    if (ws) sig.push({ s: `Weekscore ${ws.score}/10 (vorige week ${ws.vorige_week}) — taken ${ws.parts.taken}, studie ${ws.parts.studie}, sport ${ws.parts.sport}, trading ${ws.parts.trading}, recap ${ws.parts.recap}` })
+  }
   // Gisteren in cijfers
   const yLogs = logsOn(yday)
   const yRoutines = tasks.filter(t => H.routineDueOn(t, yday, today, yLogs))
@@ -150,8 +158,9 @@ async function getContext(sb, uid) {
   const last = mem.filter(m => m.kind === 'session').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
 
   return {
-    atlas: PERSONA, nu, doelen: goals, signalen: sig.slice(0, 10), onthouden: facts,
+    atlas: PERSONA, nu, doelen: goals, signalen: sig.slice(0, 12), onthouden: facts,
     ...(eten ? { vandaag_gegeten: eten } : {}), ...(pantry ? { voorraad: pantry } : {}),
+    ...(tradeSig.trading ? { trading: tradeSig.trading } : {}), ...(tradeSig.porsche ? { porsche: tradeSig.porsche } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),
     ...(memR.error ? { let_op: 'Geheugen nog niet beschikbaar: migratie add_atlas.sql is nog niet gedraaid.' } : {}),
   }
