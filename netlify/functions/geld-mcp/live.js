@@ -51,7 +51,7 @@ function changeOf(name, args, result) {
   if (!area) return null
   if (name === 'close_day' && !args.apply) return null // alleen bekijken
   const action = ACTIONS.find(a => result && result[a]) || (name.startsWith('delete') ? 'deleted' : name.startsWith('create') || name.startsWith('add') ? 'created' : 'updated')
-  const raw = (result && (result[action] || result.added || result.saved)) || {} // add_expense geeft { added }, save_recap soms { saved }
+  const raw = (result && (result[action] || result.added || result.saved || result.logged)) || {} // add_expense geeft { added }, save_recap soms { saved }
   const it = Array.isArray(raw) ? {} : raw
   const date = it.date || (typeof it.start === 'string' ? it.start.slice(0, 10) : null) || args.date || (typeof args.start === 'string' ? args.start.slice(0, 10) : null) || null
   const id = it.id || args.id || null
@@ -73,6 +73,14 @@ function changeOf(name, args, result) {
     if (lines.length) item.lines = lines.slice(0, 12).map(x => (typeof x === 'number' ? x : String(x)))
   }
   if (area === 'geld' && args.category) item.category = String(args.category)
+  // Focus: welk vak (id/naam/code) en wat er veranderde → app opent het vak en licht het onderdeel op
+  if (area === 'focus') {
+    const FT = { log_focus_session: 'session', update_focus_session: 'session', save_focus_course: 'course', save_course_date: 'date', save_topic: 'topic', save_grade_part: 'grade_part' }
+    item.type = FT[name] || args.type || null
+    item.course = item.type === 'course' ? (it.id || args.id || null)
+      : (it.course_id || (typeof it.course === 'string' ? it.course : null) || (result?.course?.name) || args.course || null)
+    item.name = it.name || it.title || args.name || args.title || null
+  }
   return { kind: 'changed', area, action, tool: name, item }
 }
 
@@ -85,7 +93,8 @@ const TOOLS = [
       + 'section = zichtbare kaarttitel(s) om op te lichten, bv. dashboard: Vandaag, Volgende, Geld, Werkuren, Deadlines, Nog in te plannen, Komende dagen; '
       + 'recap: De dag in uren, Gepland tegenover gedaan, Studeren, Doelen voor vandaag; geld: Nog over deze maand, Vandaag, Deze week, Inkomsten, Prognose, Spaarstreak, Rekeningen. '
       + 'tab = tab om aan te klikken, bv. geld: Enveloppen, Jaar, Home; recap: Vandaag, Week, Geschiedenis. '
-      + 'Geld: category opent een envelop, date (+ to voor een periode, + ids) opent de uitgaven van die dag/periode met die uitgaven opgelicht. Werkuren: view dashboard + work week|month. Taken: view taken + ids. Notitie: view note + id + lines.',
+      + 'Geld: category opent een envelop, date (+ to voor een periode, + ids) opent de uitgaven van die dag/periode met die uitgaven opgelicht. Werkuren: view dashboard + work week|month. Taken: view taken + ids. Notitie: view note + id + lines. '
+      + 'Focus: view focus + id (vak: naam, code of id) opent dat vak; ids = onderwerpen/datums/sessies (naam of id) om op te lichten; tab Overzicht, Vakken, Kalender, Inzichten. Geld-tab Analyse opent de analyse.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -93,14 +102,14 @@ const TOOLS = [
         date: { type: 'string', description: 'YYYY-MM-DD (agenda: dag/week; geld: dag of begin van een periode)' },
         work: { type: 'string', enum: ['week', 'month'], description: 'dashboard: werkuren-kaart op week of maand (periode) zetten en oplichten (+ date = welke week/maand)' },
         to: { type: 'string', description: 'geld: einde van de periode (YYYY-MM-DD), bv. vorige week = date maandag + to zondag' },
-        ids: { type: 'array', items: { type: 'string' }, description: 'Items oplichten. agenda: feed:<id>, event:<id> of task:<id>; taken: task:<id> (takenlijst); geld: uitgave-ids' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Items oplichten. agenda: feed:<id>, event:<id> of task:<id>; taken: task:<id> (takenlijst); geld: uitgave-ids; focus: onderwerp/datum/sessie (naam of id)' },
         type: { type: 'string', description: 'agenda: alle items van dit type in beeld oplichten (Werk, School, Sport…)' },
         slot: { type: 'object', properties: { start: HM, end: HM }, description: 'agenda: tijdvak op date oplichten' },
         proposal: { type: 'object', properties: { title: { type: 'string' }, type: { type: 'string' } }, description: 'agenda + slot: voorstel als spook-blok; de gebruiker accepteert (wordt een taak) of weigert' },
         scroll_to: HM,
-        id: { type: 'string', description: 'task/note: id' },
+        id: { type: 'string', description: 'task/note: id; focus: vak (naam, code of id)' },
         section: { type: 'array', items: { type: 'string' }, description: 'Kaarttitel(s) om op te lichten' },
-        tab: { type: 'string', description: 'Tab om aan te klikken' },
+        tab: { type: 'string', description: 'Tab om aan te klikken (geld: Home, Enveloppen, Jaar, Analyse; focus: Overzicht, Vakken, Kalender, Inzichten)' },
         folder: { type: 'string', description: 'notities: map openen' },
         category: { type: 'string', description: 'geld: envelop/categorie openen (naam of id, bv. "Eten & drinken" of "eten")' },
         lines: { type: 'array', items: { type: 'string' }, description: 'note (+ id): regels/checklistpunten om op te lichten (tekst)' },

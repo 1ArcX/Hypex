@@ -18,6 +18,9 @@ import { RemindersSheet } from './sheets/RemindersSheet'
 import { GradeCalculator } from './sheets/GradeCalculator'
 import { FocusSettings } from './sheets/FocusSettings'
 import type { FocusTab } from './types'
+// @ts-ignore JS-module
+import { useLiveStore } from '../live/liveStore'
+import { findLiveCourse } from './lib/liveFocus'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Zelfde pill-tabs als Taken/Recap (gedeelde FilterTabs)
@@ -85,6 +88,24 @@ export default function FocusPage({ userId, onModeChange, onFocusModeChange, onP
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }) }, [tab, openCourse])
   // Sessie of pauze klaar → timerscherm dicht, zodat de afronding (★, beloning, pauze voorbij) zichtbaar is
   useEffect(() => { if (popup) setSheet(s => (s?.kind === 'timer' ? null : s)) }, [popup])
+
+  // Hypex Live: Claude bespreekt een vak of veranderde iets in Focus → dat vak openen (CourseDetail licht het onderdeel op)
+  const courses = useFocusStore(s => s.courses)
+  const liveShow = useLiveStore((s: any) => s.show)
+  const liveDone = useRef(0)
+  useEffect(() => {
+    if (!liveShow || liveShow.view !== 'focus' || liveDone.current === liveShow.at || Date.now() - liveShow.at > 10000) return
+    if (liveShow.course) {
+      if (!loaded) return // wacht tot de vakken er zijn
+      const c = findLiveCourse(courses, liveShow.course)
+      liveDone.current = liveShow.at
+      if (c) { setTab('courses'); setOpenCourse(c.id); return }
+    }
+    liveDone.current = liveShow.at
+    const t = String(liveShow.tab || '').toLowerCase()
+    const want: FocusTab | null = /^(overz|home)/.test(t) ? 'home' : /^(vak|cours)/.test(t) ? 'courses' : /^(kal|cal)/.test(t) ? 'calendar' : /^(inz|ins)/.test(t) ? 'insights' : liveShow.course ? 'courses' : null
+    if (want) { setOpenCourse(null); setTab(want) }
+  }, [liveShow?.at, loaded, courses.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = (t: FocusTab) => { setOpenCourse(null); setTab(t) }
   const openTimer = () => { if (!panel) setSheet({ kind: 'timer' }) }
