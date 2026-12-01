@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { X, Palette, RotateCcw, LogOut, Bell, BellOff, Home, Calendar, CheckSquare, Play, CalendarPlus, Download, Sparkles } from 'lucide-react'
+import { X, Palette, RotateCcw, LogOut, Bell, BellOff, Home, Calendar, CheckSquare, Play, CalendarPlus, Download, Sparkles, Bot } from 'lucide-react'
 import { IconButton, ProgressBar, Pill, FilterTabs } from './ui'
 import { useNavLayout } from '../hooks/useNavLayout'
 import { UI_SCALES, canNativeZoom, getUiScale, setUiScale } from '../utils/uiScale'
@@ -7,6 +7,7 @@ import { useIsDesktop } from '../hooks/useIsDesktop'
 import { pushSupported, requestAndSubscribe } from '../utils/push'
 import CalendarConnections from './CalendarConnections'
 import TypesManager from './TypesManager'
+import AtlasSettings from './AtlasSettings'
 import { THEME_STYLES, applyTheme } from '../utils/themeStyles'
 
 // Download van de Windows-app (desktop/); niet tonen binnen de app zelf.
@@ -34,6 +35,7 @@ export default function ThemeSettings({ onClose, theme, setTheme, onLogout, user
     try { return localStorage.getItem('somtoday_lesson_color') || '#FACC15' } catch { return '#FACC15' }
   })
   const [showCalendarConnections, setShowCalendarConnections] = useState(false)
+  const [showAtlas, setShowAtlas] = useState(false)
   const [navLayout, setNavLayout] = useNavLayout()
   const isDesktop = useIsDesktop()
   const [uiScale, setUiScaleState] = useState(getUiScale)
@@ -266,6 +268,13 @@ export default function ThemeSettings({ onClose, theme, setTheme, onLogout, user
         </div>
 
         <div style={{ marginBottom: 18 }}>
+          <p style={label}>Atlas <span style={{ fontWeight: 500, color: 'var(--c-text-3)' }}>· Claude als assistent</span></p>
+          <button onClick={() => setShowAtlas(true)} className="btn-ghost" style={{ width: '100%', padding: '9px 12px' }}>
+            <Bot size={14} aria-hidden="true" /> Doelen en wat Atlas onthoudt
+          </button>
+        </div>
+
+        <div style={{ marginBottom: 18 }}>
           <p style={label}>Externe agenda's</p>
           <button onClick={() => setShowCalendarConnections(true)} className="btn-ghost" style={{ width: '100%', padding: '9px 12px' }}>
             <CalendarPlus size={14} aria-hidden="true" /> Google Agenda of MijnX koppelen
@@ -304,6 +313,7 @@ export default function ThemeSettings({ onClose, theme, setTheme, onLogout, user
         )}
       </div>
       {showCalendarConnections && <CalendarConnections onClose={() => setShowCalendarConnections(false)} />}
+      {showAtlas && <AtlasSettings onClose={() => setShowAtlas(false)} />}
     </div>
   )
 }

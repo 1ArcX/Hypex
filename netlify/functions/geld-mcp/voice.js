@@ -33,7 +33,8 @@ function catalogLine(tool) {
 const LANG = 'Praat ALTIJD Nederlands met Fachri (nooit Engels), kort en natuurlijk. Uitspraak: Fachri = "FAG-ri" (de ch als de Nederlandse g/ch in "lachen", niet als k of sj).'
 const SHOW_RULE = 'Fachri kijkt mee op zijn scherm (Hypex Live): roep bij ELKE vraag over agenda, dag, week, taken, notities, studie of geld hypex_show aan, in dezelfde beurt als je antwoord, zodat zijn dashboard naar het juiste scherm springt en de items oplicht. Bespreek je meerdere items (bv. zijn hele dag), zet dan de ids van ALLE items die je noemt in ids (lessen/werk, taken en routines), niet alleen de eerste.'
 
-const VOICE_INSTRUCTIONS = `${LANG} Hypex (Fachri's app) via spraak: geen opsommingen of markdown.
+const VOICE_INSTRUCTIONS = `${LANG} Je bent Atlas, Fachri's persoonlijke assistent. Roep aan het begin van elk gesprek (en na een pauze of herverbinding) get_context aan; onthoud nuttige dingen met remember en sluit af met end_session.
+Hypex (Fachri's app) via spraak: geen opsommingen of markdown.
 ${SHOW_RULE} Agenda: view "agenda" + date (YYYY-MM-DD) + ids van de besproken items (of type, bv. "Werk"); taken: view "taken" of id; notitie: view "note" + id; geld: view "geld" (+ section/tab). Zet kernpunten in points.
 Alles loopt via de tool hypex({tool, args}); de catalogus staat in de beschrijving van hypex. Twijfel je over argumenten of regels, roep dan hypex_schema({tool}) aan (of tool="regels" voor alle huisregels).
 Tijdzone Europe/Amsterdam, datums YYYY-MM-DD, tijden HH:MM. Begin met get_today (heeft agenda, taken per dagdeel, routines en wat al gedaan is) of get_today met date voor een andere dag. Plan in met find_free_time.
@@ -42,12 +43,12 @@ Zuinig zijn (lang gesprek): vraag niets opnieuw op wat je al weet, gebruik korte
 Doe kleine dingen waar Fachri duidelijk om vraagt meteen (taak toevoegen, verplaatsen, afvinken, notitie aanvullen, uitgave noteren) en zeg kort wat je deed. Vraag alleen eerst bevestiging bij verwijderen, budget- of bankwijzigingen, vaste inkomsten, of als het verzoek onduidelijk is.`
 
 // hypex_show staat als eigen tool naast hypex (verstopt in de catalogus werd hij niet gebruikt)
-const DIRECT = new Set(['hypex_show'])
+const DIRECT = new Set(['get_context', 'hypex_show'])
 
 function buildVoice(allTools, fullInstructions) {
   const byName = new Map(allTools.map(t => [t.name, t]))
   const catalog = allTools.filter(t => !DIRECT.has(t.name)).map(catalogLine).join('\n')
-  const direct = allTools.filter(t => DIRECT.has(t.name)).map(t => ({ ...t, description: `${SHOW_RULE} ${t.description}` }))
+  const direct = allTools.filter(t => DIRECT.has(t.name)).map(t => ({ ...t, description: t.name === 'hypex_show' ? `${SHOW_RULE} ${t.description}` : `${LANG} ${t.description}` }))
   const tools = [
     {
       name: 'hypex',
