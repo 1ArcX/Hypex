@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 72,
+    date: '2026-12-01',
+    title: 'Hypex Live: deze maand en werkuren',
+    items: [
+      { area: 'geld', text: "Vraag je Claude naar deze maand, dan opent Geld weer de huidige maand, ook als Claude net een eerdere dag liet zien." },
+      { area: 'dashboard', text: "Claude kan je werkuren per week of per maand laten zien: de Werkuren-kaart springt naar Week of Periode en licht op." },
+    ],
+  },
+  {
     id: 71,
     date: '2026-12-01',
     title: 'Hypex Live: afvinken en periodes',

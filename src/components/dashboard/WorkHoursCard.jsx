@@ -3,6 +3,7 @@ import { Briefcase, ChevronLeft, ChevronRight, ChevronDown, X } from 'lucide-rea
 import { Card, CardHeader, FilterTabs, IconButton, Pill } from '../ui'
 import { supabase } from '../../supabaseClient'
 import { loadExternalEvents } from '../../utils/externalEvents'
+import { useLiveStore } from '../../live/liveStore'
 import { periodOf, shiftPeriod, weekOf, shiftWeek, isoWeek, workShifts, sumHours, fmtHours, WORK_SINCE } from '../../utils/workHours'
 
 // Dashboard-kaart "Werkuren": uren per week (ma–zo) en per periode (kalendermaand, zie utils/workHours.js).
@@ -25,6 +26,14 @@ export function useWorkHours(userId) {
   const [anchor, setAnchor] = useState(() => new Date())
   const [win, setWin] = useState(null) // { from, to, events }
   const winRef = useRef(null)
+  // Hypex Live: "werkuren deze maand/week" → juiste weergave, terug naar nu (de kaart licht App zelf op)
+  const liveShow = useLiveStore(s => s.show)
+  useEffect(() => {
+    if (!liveShow?.work || Date.now() - liveShow.at > 8000) return
+    const v = liveShow.work === 'week' ? 'week' : 'period'
+    setViewState(v); write('work_hours_view', v)
+    setAnchor(liveShow.date ? new Date(liveShow.date + 'T12:00') : new Date())
+  }, [liveShow?.at]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const range = view === 'week' ? weekOf(anchor) : periodOf(anchor)
   const prev = view === 'week' ? shiftWeek(range, -1) : shiftPeriod(range, -1)
