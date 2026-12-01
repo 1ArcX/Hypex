@@ -438,7 +438,7 @@ async function callTool(sb, uid, name, args = {}) {
     const { data, error } = await sb.from(table).delete().eq('id', id).eq('user_id', uid).select().maybeSingle()
     if (error) throw new Error(error.message)
     need(data, 'Niet gevonden')
-    return { deleted: { type: args.type, id, ...(data.name || data.title ? { name: data.name || data.title } : {}), ...(data.duration_minutes ? { minutes: data.duration_minutes, date: localDay(data.completed_at) } : {}) } }
+    return { deleted: { type: args.type, id, ...(data.course_id && args.type !== 'course' ? { course_id: data.course_id } : {}), ...(data.name || data.title ? { name: data.name || data.title } : {}), ...(data.duration_minutes ? { minutes: data.duration_minutes, date: localDay(data.completed_at) } : {}) } }
   }
 
   if (name === 'get_recap') {

@@ -8,7 +8,8 @@
 function propSig(name, p, required) {
   let t = ''
   const type = Array.isArray(p?.type) ? p.type.find(x => x !== 'null') : p?.type
-  if (Array.isArray(p?.enum) && p.enum.length && p.enum.length <= 8) t = ':' + p.enum.join('|')
+  const en = Array.isArray(p?.enum) ? p.enum.filter(x => x != null && x !== '') : null
+  if (en && en.length && en.length <= 8) t = ':' + en.join('|')
   else if (type === 'number' || type === 'integer') t = ':n'
   else if (type === 'boolean') t = ':bool'
   else if (type === 'array') t = '[]'

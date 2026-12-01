@@ -657,6 +657,15 @@ export default function App() {
         useLiveStore.getState().setShow({ view: 'dashboard', work: p.work, date: p.date || null })
         if (!p.section?.length) p = { ...p, section: ['Werkuren'] }
       }
+      // Focus: vak openen (FocusPage) + onderdelen oplichten (CourseDetail); FocusPage kiest zelf de tab
+      if (view === 'focus') {
+        const course = p.course || p.id || null
+        useLiveStore.getState().setShow({ view: 'focus', course, tab: p.tab || null })
+        if (course) useLiveStore.getState().setFlash('focus', [...(p.ids || []), ...(p.keys || []), ...(p.ids?.length || p.keys?.length ? [] : ['section:course'])], { course })
+        handleSetActivePage('focus')
+        if (p.section?.length) spotlight(p.section)
+        return
+      }
       if (view === 'taken') {
         const ids = [...(p.ids || []), ...(p.id ? [p.id] : [])].map(x => String(x).replace(/^task:/, ''))
         if (ids.length) useLiveStore.getState().setFlash('taken', ids)
@@ -672,7 +681,7 @@ export default function App() {
       if (area === 'tasks') fetchTasks()
       else if (area === 'events') window.dispatchEvent(new Event('refreshCalendarEvents'))
       else if (area === 'feeds') { fetchExternalEvents(); window.dispatchEvent(new Event('refreshExternalCalendarEvents')) }
-      else if (area === 'notes') setSyncTrigger(t => t + 1)
+      else if (area === 'notes') { setSyncTrigger(t => t + 1); fetchTasks() } // notitie ingepland = gekoppelde taak
       else if (area === 'focus') import('./focus/store/focusStore').then(m => { const s = m.useFocusStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
       else if (area === 'recap') import('./recap/store/recapStore').then(m => { const s = m.useRecapStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
       else if (area === 'geld') import('./geld/store/geldStore').then(m => m.useGeldStore.getState().refresh()).catch(() => {})
@@ -692,6 +701,13 @@ export default function App() {
         // Velden lichten op in de recap zelf (TodayView/WeekView); die springt ook naar de ingevulde dag
         useLiveStore.getState().setFlash('recap', it.fields || [], { date: it.date || null, kind })
         showLive({ view: 'recap', tab: kind === 'week' ? 'Week' : 'Vandaag' })
+        return
+      }
+      // Focus aangepast (sessie, vak, onderwerp, datum, cijfer) → dat vak open met het onderdeel (of de sectie) opgelicht
+      if (c.area === 'focus') {
+        const gone = c.action === 'deleted' && it.type === 'course'
+        showLive({ view: 'focus', course: gone ? null : it.course, tab: gone || !it.course ? (it.type === 'session' ? 'Overzicht' : 'Vakken') : null,
+          keys: [it.id, it.name, it.type ? `section:${it.type}` : null].filter(Boolean) })
         return
       }
       // Uitgave toegevoegd/aangepast → uitgaven van die dag, uitgave opgelicht

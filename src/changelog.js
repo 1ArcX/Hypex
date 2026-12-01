@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 73,
+    date: '2026-12-01',
+    title: 'Hypex Live: Focus, Analyse en notities inplannen',
+    items: [
+      { area: 'focus', text: "Bespreekt Claude een vak, dan opent Focus dat vak en lichten de genoemde onderwerpen, datums of sessies op. Past Claude iets aan in Focus (bijv. een onderwerp verwijderen), dan zie je het vak en het onderdeel live oplichten." },
+      { area: 'geld', text: "Claude kan nu ook de Analyse openen." },
+      { area: 'notities', text: "Claude kan een notitie inplannen op een dag (met dagdeel of elke week), bijv. je boodschappenlijst voor zaterdag, net als de kalenderknop in de notitie." },
+    ],
+  },
+  {
     id: 72,
     date: '2026-12-01',
     title: 'Hypex Live: deze maand en werkuren',

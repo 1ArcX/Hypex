@@ -72,7 +72,9 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
     const tab = norm(liveShow.tab)
     // Zonder datum gaat het over nu: terug naar de huidige maand (na een eerdere sprong naar bv. november)
     if (!liveShow.date) { const n = new Date(); setMonth(n.getFullYear(), n.getMonth()) }
-    if (tab) setActiveTab(tab.startsWith('envelop') ? 'enveloppen' : tab.startsWith('jaar') ? 'jaar' : 'home')
+    // Analyse is een sheet (knop op Home), geen tab
+    if (tab.startsWith('analy')) { setActiveTab('home'); setEnvelopeCat(null); setShowUitgaven(false); setShowAnalyse(true); return }
+    if (tab) { setShowAnalyse(false); setActiveTab(tab.startsWith('envelop') ? 'enveloppen' : tab.startsWith('jaar') ? 'jaar' : 'home') }
     if (liveShow.category) {
       const want = norm(liveShow.category)
       const cat = stats.allCategories.find(c => norm(c.id) === want || norm(c.label) === want)

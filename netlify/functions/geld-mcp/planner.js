@@ -486,6 +486,12 @@ const taskProps = {
   type: str('Type (naam of key, zie list_types)'), deadline: str('Deadline YYYY-MM-DD'), description: str('Beschrijving'),
   travel_before: num('Reistijd heen in minuten (bij een tijdslot)'), travel_after: num('Reistijd terug in minuten'),
 }
+// Notitie inplannen als taak (gekoppeld via tasks.note_id, zoals de kalenderknop in de notitie)
+const planProps = {
+  plan_date: { type: ['string', 'null'], description: 'Inplannen als taak op YYYY-MM-DD (null = uit planning halen)' },
+  plan_daypart: { type: ['string', 'null'], enum: ['ochtend', 'middag', 'avond', null], description: 'Dagdeel van de geplande taak (null = geen)' },
+  plan_weekly: { type: 'boolean', description: 'Elke week op die dag' },
+}
 const eventProps = {
   title: str('Titel'), date: str('Datum YYYY-MM-DD'), start: str('Begintijd HH:MM'), end: str('Eindtijd HH:MM (vóór de begintijd = volgende dag)'),
   end_date: str('Einddatum bij meerdaagse items, YYYY-MM-DD'), all_day: bool('Hele dag'), type: str('Type (naam of key)'), description: str('Beschrijving'),
@@ -539,8 +545,8 @@ const TOOLS = [
   { name: 'update_feed_event', description: 'Geïmporteerd item (MijnX/WDK/Google, id "feed:…") aanpassen via een eigen aanpassing die elke sync overleeft: titel, tijden, type, verbergen, notitie, reistijd; reset=true zet alles terug naar de feed. Vraag eerst bevestiging.',
     inputSchema: S({ id: str('"feed:…" id uit list_agenda'), title: str('Titel'), date: str('Nieuwe datum YYYY-MM-DD'), start: str('Begintijd HH:MM'), end: str('Eindtijd HH:MM'),
       all_day: bool('Hele dag'), type: str('Type (naam of key)'), hidden: bool('Verbergen'), note: str('Eigen notitie'), travel_before: num('Reistijd heen (min)'), travel_after: num('Reistijd terug (min)'), reset: bool('Terug naar origineel') }, ['id']) },
-  { name: 'create_note', description: 'Nieuwe notitie (inhoud als platte tekst, bv. "- [ ] melk"). Vraag eerst bevestiging.',
-    inputSchema: S({ title: str('Titel (eerste regel)'), content: str('Inhoud'), folder: str('Mapnaam of id (leeg = Notities)') }, ['title']) },
+  { name: 'create_note', description: 'Nieuwe notitie (inhoud als platte tekst, bv. "- [ ] melk"). plan_date = notitie inplannen als taak op die dag (bv. boodschappenlijst voor zaterdag). Vraag eerst bevestiging.',
+    inputSchema: S({ title: str('Titel (eerste regel)'), content: str('Inhoud'), folder: str('Mapnaam of id (leeg = Notities)'), ...planProps }, ['title']) },
   { name: 'update_note', description: 'Notitie aanpassen. Stuur NIET de hele inhoud opnieuw voor kleine wijzigingen: gebruik check/uncheck (checklistpunt op tekst of regelnummer), '
       + 'replace (stukje tekst vervangen), delete_lines of append. content = alles vervangen. Ook titel, map, vastzetten, afvinken. Geeft alleen een korte bevestiging terug. Vraag eerst bevestiging.',
     inputSchema: S({ id: str('Notitie-id'), title: str('Titel'), content: str('Nieuwe volledige inhoud (alleen voor grote wijzigingen)'), append: str('Regels om onderaan toe te voegen'),
@@ -548,6 +554,7 @@ const TOOLS = [
       uncheck: { type: 'array', items: { type: 'string' }, description: 'Checklistpunten weer open zetten (tekst of regelnummer)' },
       replace: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, with: { type: 'string' } }, required: ['find', 'with'] }, description: 'Tekst vervangen (eerste keer dat find voorkomt)' },
       delete_lines: { type: 'array', items: { type: 'string' }, description: 'Regels verwijderen: (deel van de) tekst of regelnummer' },
+      ...planProps,
       folder: str('Mapnaam of id ("" = geen map)'), pinned: bool('Vastzetten'), done: bool('Afgevinkt (alleen in afvinkbare mappen zichtbaar)') }, ['id']) },
   { name: 'delete_note', description: 'Notitie definitief verwijderen. Vraag eerst bevestiging.', inputSchema: S({ id: str('Notitie-id') }, ['id']), annotations: DEL },
 ]
@@ -1074,12 +1081,35 @@ async function callTool(sb, uid, name, args = {}) {
     return { updated: { id: args.id, title: row.title || ev.title, ...(row.start_time ? { start: localStamp(row.start_time), end: localStamp(row.end_time) } : {}), ...(row.hidden ? { hidden: true } : {}) } }
   }
 
+  // Notitie inplannen als taak (zoals de kalenderknop in de editor, tasks.note_id): plan_date (null = uit planning), plan_daypart, plan_weekly
+  const planNote = async (note) => {
+    if (args.plan_date === undefined && args.plan_daypart === undefined && args.plan_weekly === undefined) return null
+    const { data: linked, error: le } = await sb.from('tasks').select('*').eq('user_id', uid).eq('note_id', note.id).limit(1)
+    if (le) throw new Error(/note_id/.test(le.message) ? 'Inplannen kan pas na migratie add_task_note_link.sql' : le.message)
+    const cur = linked?.[0] || null
+    if (args.plan_date === null) {
+      if (cur) await sb.from('tasks').delete().eq('id', cur.id).eq('user_id', uid)
+      return { unplanned: true }
+    }
+    const date = args.plan_date !== undefined ? optDate(args.plan_date, 'plan_date') : cur?.date || today
+    const weekly = args.plan_weekly !== undefined ? !!args.plan_weekly : !!cur?.recurrence
+    const f = taskFields({ date, ...(args.plan_daypart !== undefined ? { daypart: args.plan_daypart || null } : {}),
+      recurrence: weekly ? 'weekly' : null, recurrence_days: weekly ? [isoDow(date)] : null }, types)
+    const q = cur
+      ? sb.from('tasks').update({ ...f, completed: false, updated_at: new Date().toISOString() }).eq('id', cur.id).eq('user_id', uid)
+      : sb.from('tasks').insert({ duration_minutes: 30, priority: 2, ...f, title: note.title || 'Notitie', note_id: note.id, type_id: types.resolve('persoonlijk')?.id || null, completed: false, user_id: uid })
+    const { data, error } = await q.select().single()
+    if (error) throw new Error(error.message)
+    return { task_id: data.id, date: data.date, ...(data.daypart ? { daypart: data.daypart } : {}), ...(data.recurrence ? { weekly: true } : {}) }
+  }
+
   if (name === 'create_note') {
     need(String(args.title || '').trim(), 'title ontbreekt')
     const fid = await folderId(sb, uid, args.folder)
     const { data, error } = await sb.from('notes').insert({ user_id: uid, title: String(args.title).trim().slice(0, 300), content: String(args.content || ''), folder_id: fid || null }).select().single()
     if (error) throw new Error(error.message)
-    return { created: { id: data.id, title: data.title } }
+    const planned = await planNote(data)
+    return { created: { id: data.id, title: data.title, ...(planned ? { date: planned.date } : {}) }, ...(planned ? { planned } : {}) }
   }
   if (name === 'update_note') {
     const { data: n } = await sb.from('notes').select('*').eq('id', args.id).eq('user_id', uid).maybeSingle()
@@ -1098,14 +1128,17 @@ async function callTool(sb, uid, name, args = {}) {
     if (args.folder !== undefined) p.folder_id = await folderId(sb, uid, args.folder)
     if (args.pinned !== undefined) p.pinned = !!args.pinned
     if (args.done !== undefined) p.done_at = args.done ? new Date().toISOString() : null
-    need(Object.keys(p).length, 'Geen velden om aan te passen')
+    const planOnly = !Object.keys(p).length
+    const planned = await planNote({ ...n, ...p })
+    need(!planOnly || planned, 'Geen velden om aan te passen')
+    if (planOnly) return { updated: { id: n.id, title: n.title, ...(planned.date ? { date: planned.date } : {}) }, planned }
     p.updated_at = new Date().toISOString()
     const { data, error } = await sb.from('notes').update(p).eq('id', n.id).eq('user_id', uid).select().single()
     if (error) throw new Error(error.message)
     // Kort antwoord (tokens): geen volledige inhoud terug
     const c = data.content || ''
     const total = (c.match(/- \[[ xX]\]/g) || []).length
-    return { updated: { id: data.id, title: data.title }, ...(changed.length ? { changed } : {}), ...(total ? { checklist: `${(c.match(/- \[[xX]\]/g) || []).length}/${total}` } : {}) }
+    return { updated: { id: data.id, title: data.title }, ...(planned ? { planned } : {}), ...(changed.length ? { changed } : {}), ...(total ? { checklist: `${(c.match(/- \[[xX]\]/g) || []).length}/${total}` } : {}) }
   }
   if (name === 'delete_note') {
     const { data, error } = await sb.from('notes').delete().eq('id', args.id).eq('user_id', uid).select().maybeSingle()

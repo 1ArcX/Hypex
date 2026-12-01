@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Bell, ChevronDown, ChevronLeft, ChevronUp, GraduationCap, MoreHorizontal, Pencil, Play, Calculator } from 'lucide-react'
 import { useFocusStore } from '../store/focusStore'
 import { courseStats, kindBreakdown, topicMinutes } from '../lib/stats'
@@ -10,6 +10,9 @@ import { TopicRing } from '../charts/svgCharts'
 import { ActionMenu } from '../components/ui'
 import { SessionList } from '../components/SessionList'
 import type { CourseStatus } from '../types'
+// @ts-ignore JS-module
+import { useLiveStore } from '../../live/liveStore'
+import { focusHot } from '../lib/liveFocus'
 
 export function CourseDetail({ courseId, onBack, onEdit, onReminders, onGrades, onStudy, onOpenSession }: {
   courseId: string
@@ -37,6 +40,20 @@ export function CourseDetail({ courseId, onBack, onEdit, onReminders, onGrades, 
   const stats = useMemo(() => courseStats(sessions), [sessions])
   const kinds = useMemo(() => kindBreakdown(sessions), [sessions])
   const tmins = useMemo(() => topicMinutes(sessions), [sessions])
+  // Hypex Live: wat Claude bespreekt of net veranderde licht op (onderwerp, datum, sessie of een hele sectie)
+  const flash = useLiveStore((s: any) => s.flash)
+  const hot = (...keys: unknown[]) => focusHot(flash, course, ...keys)
+  const hl = (on: boolean) => (on ? ' hl-item' : '')
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!flash || flash.area !== 'focus') return
+    const t = setTimeout(() => {
+      const els = rootRef.current?.querySelectorAll('.hl-item')
+      const el = els && (els.length > 1 ? els[1] : els[0]) // [0] is vaak de kop; liever het onderdeel zelf
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 350)
+    return () => clearTimeout(t)
+  }, [flash?.at, topics.length, dates.length, sessions.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!course) return null
   const today = todayISO()
@@ -52,10 +69,10 @@ export function CourseDetail({ courseId, onBack, onEdit, onReminders, onGrades, 
   }))
 
   return (
-    <div className="fx-course" style={{ '--course': course.color } as React.CSSProperties}>
+    <div ref={rootRef} className="fx-course" style={{ '--course': course.color } as React.CSSProperties}>
       <div className="fx-course-glow" aria-hidden="true" />
       <div className="fx-page" style={{ position: 'relative' }}>
-        <div className="fx-top has-back">
+        <div className={`fx-top has-back${hl(hot('section:course'))}`}>
           <button type="button" className="fx-iconbtn is-solo" onClick={onBack} aria-label="Terug"><ChevronLeft size={26} /></button>
           <div style={{ textAlign: 'center', minWidth: 0 }}>
             <div style={{ fontSize: 18, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{course.name}</div>
@@ -130,7 +147,7 @@ export function CourseDetail({ courseId, onBack, onEdit, onReminders, onGrades, 
         </div>
 
         {/* Onderwerpen */}
-        <div className="fx-section">
+        <div className={`fx-section${hl(hot('section:topic'))}`}>
           <button type="button" className="fx-section-head" onClick={() => setTopicsOpen(o => !o)} aria-expanded={topicsOpen}
             style={{ width: '100%', border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: 'inherit' }}>
             <h2 className="fx-h2">Bestudeerd ({topics.filter(t => (tmins[t.id] || 0) > 0).length})</h2>
@@ -138,12 +155,12 @@ export function CourseDetail({ courseId, onBack, onEdit, onReminders, onGrades, 
           </button>
           {topicsOpen && (topics.length === 0
             ? <button type="button" className="fx-card is-pad fx-muted" onClick={onEdit} style={{ width: '100%', cursor: 'pointer', textAlign: 'center' }}>Voeg onderwerpen toe (bijv. hoofdstukken) om je voortgang per onderwerp te zien</button>
-            : <div className="fx-topic-grid">{topics.map(t => <TopicRing key={t.id} name={t.name} mins={tmins[t.id] || 0} target={t.target_minutes} />)}</div>)}
+            : <div className="fx-topic-grid">{topics.map(t => <div key={t.id} className={hl(hot(t.id, t.name)).trim() || undefined}><TopicRing name={t.name} mins={tmins[t.id] || 0} target={t.target_minutes} /></div>)}</div>)}
         </div>
 
         {/* Belangrijke datums */}
         </div><div className="fx-col">
-        <div className="fx-section fx-section--side">
+        <div className={`fx-section fx-section--side${hl(hot('section:date'))}`}>
           <div className="fx-section-head">
             <h2 className="fx-h2">Belangrijke datums</h2>
             <button type="button" className="fx-iconbtn is-solo" onClick={onReminders} aria-label="Herinneringen"><Bell size={20} /></button>
@@ -151,7 +168,7 @@ export function CourseDetail({ courseId, onBack, onEdit, onReminders, onGrades, 
           {dates.length === 0
             ? <button type="button" className="fx-card is-pad fx-muted" onClick={onReminders} style={{ width: '100%', cursor: 'pointer' }}>Nog geen datums. Tik om een toets toe te voegen.</button>
             : <div className="fx-card fx-list">{dates.map(d => (
-                <div key={d.id} className="fx-date-row">
+                <div key={d.id} className={`fx-date-row${hl(hot(d.id, d.title))}`}>
                   <span className="fx-datebadge"><small>{MONTHS_SHORT[parseDay(d.date).getMonth()]}</small><b>{parseDay(d.date).getDate()}</b></span>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <b style={{ fontSize: 16 }}>{d.title}{d.is_final ? ' 🎓' : ''}</b>
@@ -163,7 +180,7 @@ export function CourseDetail({ courseId, onBack, onEdit, onReminders, onGrades, 
         </div>
 
         {/* Cijfer */}
-        <div className="fx-section">
+        <div className={`fx-section${hl(hot('section:grade_part'))}`}>
           <button type="button" className="fx-card is-pad" onClick={onGrades} style={{ width: '100%', cursor: 'pointer', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 14 }}>
             <Calculator size={26} color="var(--course)" />
             <span style={{ flex: 1 }}>
@@ -179,14 +196,14 @@ export function CourseDetail({ courseId, onBack, onEdit, onReminders, onGrades, 
         </div>
 
         {/* Sessies van dit vak */}
-        <div className="fx-section">
+        <div className={`fx-section${hl(hot('section:session'))}`}>
           <div className="fx-section-head">
             <h2 className="fx-h2">Sessies</h2>
             <button type="button" className="fx-btn is-primary" style={{ height: 40, fontSize: 15, padding: '0 16px' }} onClick={onStudy}><Play size={16} fill="currentColor" /> Studeer</button>
           </div>
           {sessions.length === 0
             ? <div className="fx-card fx-empty" style={{ padding: 24 }}>Nog geen sessies voor dit vak.</div>
-            : <SessionList sessions={allSess ? sessions : sessions.slice(0, 5)} onOpen={onOpenSession}
+            : <SessionList sessions={allSess ? sessions : sessions.slice(0, 5)} onOpen={onOpenSession} hot={x => hot(x.id)}
                 more={sessions.length > 5 ? { label: allSess ? 'Minder tonen' : `Alle ${sessions.length} sessies`, onClick: () => setAllSess(v => !v) } : undefined} />}
         </div>
         </div></div>

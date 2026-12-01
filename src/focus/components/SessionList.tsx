@@ -5,9 +5,10 @@ import { KindIcon, Stars } from './ui'
 import type { Session } from '../types'
 
 /** Lijst zoals "Recent Sessions": icoon (soort, in vakkleur), vak, notitie, ★, wanneer, duur */
-export function SessionList({ sessions, onOpen, more }: {
+export function SessionList({ sessions, onOpen, more, hot }: {
   sessions: Session[]
   onOpen: (id: string) => void
+  hot?: (s: Session) => boolean // Hypex Live: deze sessie oplichten
   more?: { label: string; onClick: () => void }
 }) {
   const courses = useFocusStore(s => s.courses)
@@ -19,7 +20,7 @@ export function SessionList({ sessions, onOpen, more }: {
         const topic = topics.find(t => t.id === s.topic_id)
         const sub = s.note || [topic?.name, s.kind ? KIND_BY_ID[s.kind]?.label : null].filter(Boolean).join(' · ') || (s.timer_kind === 'manual' ? 'Handmatig toegevoegd' : 'Focussessie')
         return (
-          <button key={s.id} type="button" className="fx-session" onClick={() => onOpen(s.id)}>
+          <button key={s.id} type="button" className={`fx-session${hot?.(s) ? ' hl-item' : ''}`} onClick={() => onOpen(s.id)}>
             <KindIcon kind={s.kind} color={c.color} />
             <div className="fx-session-main">
               <div className="fx-session-top"><span>{c.name}</span><span className="tnum">{fmtDur(s.duration_minutes)}</span></div>
