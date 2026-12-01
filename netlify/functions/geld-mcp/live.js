@@ -94,7 +94,7 @@ const SPEAK = { type: 'number', description: 'Hoe lang je gesproken antwoord ong
 const TOOLS = [
   {
     name: 'hypex_show',
-    description: 'Hypex Live: laat in de app zien waar het gesprek over gaat. Verandert niets, geen bevestiging nodig. '
+    description: 'Hypex Live: laat in de app zien waar het gesprek over gaat. Roep dit aan VÓÓR je iets zegt (zeg niets vóór deze tool, ook geen "ik haal het even op"). Verandert niets, geen bevestiging nodig. '
       + 'Combineer alles in één aanroep (ook onderwerp/punten). Agenda op pc = weekweergave met de dag opgelicht. '
       + 'section = zichtbare kaarttitel(s) om op te lichten, bv. dashboard: Vandaag, Volgende, Geld, Werkuren, Deadlines, Nog in te plannen, Komende dagen; '
       + 'recap: De dag in uren, Gepland tegenover gedaan, Studeren, Doelen voor vandaag; geld: Nog over deze maand, Vandaag, Deze week, Inkomsten, Prognose, Spaarstreak, Rekeningen. '
