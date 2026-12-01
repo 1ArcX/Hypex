@@ -42,11 +42,11 @@ export const useLiveStore = create((set, get) => ({
   setFlash: (area, keys, extra = {}) => set({ flash: { ...extra, area, keys: (keys || []).map(k => (typeof k === 'number' ? k : String(k))), at: Date.now() } }),
 }))
 
-/** Ondertitelduur: Claude's schatting (+3 s marge), anders tekstlengte × 2,5 woord/s × 2 (het gesproken antwoord is langer dan de samenvatting). */
+/** Ondertitelduur: Claude's schatting (+3 s marge), anders het volledige antwoord aan ~2,5 woord/s + 3 s. */
 export function subDuration(say, speakS) {
-  if (Number(speakS) > 0) return Math.min(120000, (Number(speakS) + 3) * 1000)
+  if (Number(speakS) > 0) return Math.min(150000, (Number(speakS) + 3) * 1000)
   const words = String(say || '').trim().split(/\s+/).filter(Boolean).length
-  return Math.max(8000, Math.min(60000, (words / 2.5) * 2 * 1000 + 3000))
+  return Math.max(6000, Math.min(150000, (words / 2.5) * 1000 + 3000))
 }
 
 const FLASH_MS = 12000

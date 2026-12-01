@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, RotateCcw, X } from 'lucide-react'
 import { useLiveStore } from './liveStore'
 import { LiveOrb } from './LiveOrb'
@@ -18,6 +18,8 @@ export { LiveOrb }
 
 const WHISPER_MS = 8000
 const ACTION_MS = 2600
+const LEAD_MS = 900   // Claude begint pas te praten na het tool-resultaat
+const TAIL_WORDS = 24 // zoveel woorden blijven als ondertitel in beeld
 const JARVIS_KEY = 'hypex_jarvis_hud'
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -99,14 +101,14 @@ function AtlasIsland({ onClose }) {
   const barsRef = useRef([])
   const islandRef = useRef(null)
 
-  // Elk seintje (pulse) = MCP-actie; daarna even "voert uit", ondertitels blijven ~8 s als whisper staan
+  // Elk seintje (pulse) = MCP-actie; daarna even "voert uit"; ondertitels blijven staan zolang Claude naar schatting praat
   useEffect(() => { if (pulse) { lastPulse.current = Date.now(); setNow(Date.now()) } }, [pulse])
   const lastSubAt = subs[0]?.at || 0
   const subMs = subs[0]?.ms || WHISPER_MS
   useEffect(() => {
     const until = Math.max(lastPulse.current + ACTION_MS, lastSubAt + subMs)
     if (until <= Date.now()) return
-    const id = setInterval(() => { setNow(Date.now()); if (Date.now() > until) clearInterval(id) }, 500)
+    const id = setInterval(() => { setNow(Date.now()); if (Date.now() > until) clearInterval(id) }, 250)
     return () => clearInterval(id)
   }, [pulse, lastSubAt, subMs])
 
@@ -115,6 +117,11 @@ function AtlasIsland({ onClose }) {
   const speaking = !!lastSubAt && (now - lastSubAt < subMs || (lastPulse.current > lastSubAt && now - lastPulse.current < ACTION_MS + 3000))
   const mode = status === 'error' ? 'error' : action ? 'action' : speaking ? 'speaking' : topic.points.length ? 'topic' : 'standby'
   const whisper = !expanded && (speaking || toasts.length > 0)
+  // Woorden verschijnen in Claude's spreektempo (duur − marge), zoals echte ondertitels: alleen het laatste stuk in beeld
+  const words = useMemo(() => String(subs[0]?.say || '').trim().split(/\s+/).filter(Boolean), [subs[0]?.say])
+  const speechMs = Math.max(1000, subMs - 3000)
+  const shown = speaking ? Math.max(1, Math.min(words.length, Math.ceil((now - lastSubAt - LEAD_MS) / speechMs * words.length))) : words.length
+  const tail = words.slice(Math.max(0, shown - TAIL_WORDS), shown).join(' ')
   const size = expanded ? 'expanded' : whisper || mode !== 'standby' ? 'whisper' : 'pill'
 
   // Klik buiten de Island of Esc = inklappen
@@ -206,7 +213,7 @@ function AtlasIsland({ onClose }) {
           {speaking && subs[0]?.say && (
             <div className="ah-whisper-bubble" onClick={() => setExpanded(true)}>
               {subs[0].heard && <div className="ah-whisper-heard">Jij: “{subs[0].heard}”</div>}
-              <div className="ah-whisper-text">{subs[0].say}</div>
+              <div className="ah-whisper-text">{shown > TAIL_WORDS ? '… ' : ''}{tail}</div>
             </div>
           )}
           {toasts.length > 0 && (

@@ -88,7 +88,7 @@ function changeOf(name, args, result) {
 }
 
 const HM = { type: 'string', description: 'HH:MM' }
-const SAY = { type: 'string', description: 'Ondertitel op Dash: je antwoord in 1–2 korte zinnen (spraakgesprek)' }
+const SAY = { type: 'string', description: 'Ondertitel op Dash: je VOLLEDIGE gesproken antwoord van deze beurt, woord voor woord zoals je het zegt (geen samenvatting)' }
 const HEARD = { type: 'string', description: 'Optioneel: wat Fachri zei, kort' }
 const SPEAK = { type: 'number', description: 'Hoe lang je gesproken antwoord ongeveer duurt in seconden (≈ 2,5 woorden per seconde), zodat de ondertitel zo lang blijft staan' }
 const TOOLS = [
@@ -139,7 +139,7 @@ const NAMES = new Set(TOOLS.map(t => t.name))
 
 const topicOf = (args) => {
   const points = Array.isArray(args.points) ? args.points.map(String).slice(0, 8) : undefined
-  const say = args.say ? String(args.say).slice(0, 400) : undefined, heard = args.heard ? String(args.heard).slice(0, 200) : undefined
+  const say = args.say ? String(args.say).slice(0, 2500) : undefined, heard = args.heard ? String(args.heard).slice(0, 200) : undefined
   if (args.title === undefined && points === undefined && !args.log && !args.clear && !say && !heard) return null
   const speak = Number(args.speak_s) > 0 ? Math.min(120, Math.round(Number(args.speak_s))) : undefined
   return { kind: 'topic', title: args.title ?? undefined, points, log: args.log || undefined, clear: !!args.clear, say, heard, speak_s: speak }
