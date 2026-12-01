@@ -119,7 +119,7 @@ export default function Sidebar({
             )}
             {onToggleLive && (
               <button type="button" onClick={onToggleLive} className={`hx-nav-item${liveOn ? ' is-live' : ''}`} aria-pressed={liveOn}
-                title={liveOn ? 'Live-modus uit (Ctrl + J)' : 'Live-modus aan (Ctrl + J)'} aria-label="Live-modus">
+                title={liveOn ? 'Atlas live uit (Ctrl + J)' : 'Atlas live aan (Ctrl + J)'} aria-label="Live-modus">
                 <LiveOrb size={17} status={liveOn ? 'connected' : 'off'} />
               </button>
             )}
@@ -174,9 +174,9 @@ export default function Sidebar({
       <div style={{ borderTop: '1px solid var(--c-border)', padding: '8px 8px 12px', flexShrink: 0 }}>
         {onToggleLive && (
           <button type="button" onClick={onToggleLive} className={`hx-nav-item${liveOn ? ' is-live' : ''}`} aria-pressed={liveOn}
-            title={liveOn ? 'Live-modus uit (Ctrl + J)' : 'Live-modus aan (Ctrl + J)'}>
+            title={liveOn ? 'Atlas live uit (Ctrl + J)' : 'Atlas live aan (Ctrl + J)'}>
             <LiveOrb size={17} status={liveOn ? 'connected' : 'off'} />
-            <span style={{ flex: 1 }}>Live</span>
+            <span style={{ flex: 1 }}>Atlas</span>
             <kbd style={{ fontSize: 10, color: 'var(--c-text-3)', border: '1px solid var(--c-border)', borderRadius: 4, padding: '1px 5px', fontFamily: 'inherit' }}>Ctrl J</kbd>
           </button>
         )}

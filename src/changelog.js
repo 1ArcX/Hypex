@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 78,
+    date: '2026-12-01',
+    title: 'Atlas Halo Island',
+    items: [
+      { area: 'app', text: "Het Live-paneel is opnieuw ontworpen: Atlas staat nu als een rustig glazen eilandje bovenaan in het midden, met een warme gloed rond het scherm als hij iets doet. Zijn antwoorden en acties verschijnen kort als ondertitel eronder; klik op het eilandje voor het onderwerp, de punten en het logboek." },
+      { area: 'app', text: "\"Live\" en \"Jarvis\" heten nu overal Atlas; de belknop voor de oude Jarvis-spraak is van de site gehaald." },
+    ],
+  },
+  {
     id: 77,
     date: '2026-12-01',
     title: 'Hypex Trading, Porsche-meter en weekscore',
