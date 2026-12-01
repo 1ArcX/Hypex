@@ -107,6 +107,39 @@ export default function FocusPage({ userId, onModeChange, onFocusModeChange, onP
     if (want) { setOpenCourse(null); setTab(want) }
   }, [liveShow?.at, loaded, courses.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Atlas start_focus / stop_focus: timer instellen (pomodoro, focus, N minuten, vak/onderwerp) en daarna starten.
+  // toggleRunning leest de render-state, dus starten gebeurt pas als de nieuwe duur echt in state staat.
+  const timerCmd = useLiveStore((s: any) => s.timerCmd)
+  const topics = useFocusStore(s => s.topics)
+  const pendingStart = useRef<number | null>(null)
+  const cmdDone = useRef(0)
+  useEffect(() => {
+    if (!timerCmd || cmdDone.current === timerCmd.at || Date.now() - timerCmd.at > 60000) return
+    if (timerCmd.action === 'start' && timerCmd.course && !loaded) return // wacht op de vakken
+    cmdDone.current = timerCmd.at
+    if (timerCmd.action === 'stop') { if (state.running) engine.reset(); pendingStart.current = null; return }
+    if (state.running) engine.reset()
+    if (state.timerKind === 'stopwatch') engine.setTimerKind('pomodoro')
+    if (state.mode !== 'work') engine.switchMode('work')
+    const minutes = Math.max(1, Math.min(180, Math.round(timerCmd.minutes || 25)))
+    engine.dispatch({ type: 'SET_WORK_MINS', v: minutes })
+    const c = timerCmd.course ? findLiveCourse(courses, timerCmd.course) : null
+    const tp = c && timerCmd.topic ? topics.find((t: any) => t.course_id === c.id && String(t.name || '').toLowerCase().includes(String(timerCmd.topic).toLowerCase())) : null
+    const KIND: Record<string, string> = { lezen: 'reading', opdracht: 'assignment', oefenen: 'practice', herhalen: 'review' }
+    const kind = timerCmd.sessionKind ? KIND[String(timerCmd.sessionKind).toLowerCase()] || timerCmd.sessionKind : null
+    engine.setMeta({ ...(c ? { courseId: c.id, topicId: tp?.id || null } : {}), ...(kind ? { kind } : {}), ...(timerCmd.task_id ? { taskId: timerCmd.task_id } : {}) })
+    pendingStart.current = minutes
+    setPendingTick(t => t + 1)
+    openTimer()
+  }, [timerCmd?.at, loaded]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [pendingTick, setPendingTick] = useState(0)
+  useEffect(() => {
+    const m = pendingStart.current
+    if (!m || state.running || state.mode !== 'work' || state.timerKind === 'stopwatch' || state.seconds !== m * 60) return
+    pendingStart.current = null
+    engine.toggleRunning()
+  }, [state.seconds, state.mode, state.timerKind, state.running, pendingTick]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const go = (t: FocusTab) => { setOpenCourse(null); setTab(t) }
   const openTimer = () => { if (!panel) setSheet({ kind: 'timer' }) }
   const studyCourse = (id: string) => { engine.setMeta({ courseId: id, topicId: null }); openTimer() }

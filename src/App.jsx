@@ -688,6 +688,7 @@ export default function App() {
       else if (area === 'geld') import('./geld/store/geldStore').then(m => m.useGeldStore.getState().refresh()).catch(() => {})
     },
     onShow: showLive,
+    onTimer: () => handleSetActivePage('focus'), // Atlas start_focus → FocusPage start de timer (liveStore.timerCmd)
     // Live-modus: laat zien wat Claude net veranderde
     onChangeShow: (c) => {
       const it = c.item || {}
@@ -893,6 +894,23 @@ export default function App() {
     setActivePage(page)
     localStorage.setItem('activePage', page)
   }
+
+  // Pushmelding (Atlas-briefing/avond) → ?page=… bij openen, of bericht van de service worker als de app al open was
+  useEffect(() => {
+    const go = (url) => {
+      try {
+        const page = new URL(url, window.location.origin).searchParams.get('page')
+        if (page && PAGE_NAMES[page]) handleSetActivePage(page)
+      } catch {}
+    }
+    if (new URLSearchParams(window.location.search).get('page')) {
+      go(window.location.href)
+      const u = new URL(window.location.href); u.searchParams.delete('page'); window.history.replaceState(null, '', u.pathname + u.search + u.hash)
+    }
+    const onMsg = (e) => { if (e.data?.type === 'hypex-navigate') go(e.data.url) }
+    navigator.serviceWorker?.addEventListener('message', onMsg)
+    return () => navigator.serviceWorker?.removeEventListener('message', onMsg)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Aantal te late (open, datum < vandaag) taken — sidebar-badge
   const overdueCount = useMemo(() => {

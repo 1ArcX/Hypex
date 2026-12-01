@@ -6,6 +6,17 @@
 
 export const RELEASES = [
   {
+    id: 76,
+    date: '2026-12-01',
+    title: 'Atlas: dagritme, focus via spraak en ondertitels',
+    items: [
+      { area: 'app', text: "Elke ochtend een korte briefing als melding (eerste afspraak met vertrektijd, aantal taken, waar je op moet letten en een motiverende zin) en 's avonds een herinnering voor je dagrecap als die nog open is. Tijden stel je in bij Instellingen → Atlas." },
+      { area: 'focus', text: "Zeg tegen Atlas \"focus, een uur school\": Dash springt naar Focus en start de timer met dat vak. Je krijgt een melding als hij klaar is, ook als Dash dicht is." },
+      { area: 'recap', text: "Sport en eten kun je in een paar woorden aan Atlas doorgeven; je ziet ze terug in de nieuwe kaart Sport & eten in Recap. Sporten vinkt ook je sportroutine af." },
+      { area: 'app', text: "Bel je met Atlas via je telefoon, dan zie je in het Live-paneel op Dash zijn antwoorden als ondertitels meelopen." },
+    ],
+  },
+  {
     id: 75,
     date: '2026-12-01',
     title: 'Atlas: Claude als je persoonlijke assistent',

@@ -17,6 +17,8 @@ export const useLiveStore = create((set, get) => ({
   pulse: 0,                      // telt op bij elk seintje (orb licht op)
   show: null,                    // laatste 'show' { view, date, range, id, item_type, at }
   jarvis: { phase: 'idle', reply: '', tools: [], monthSpend: null, at: 0 }, // live status/antwoord/spend van Jarvis (ook vanaf ander apparaat)
+  subs: [],                      // ondertitels van Atlas (Claude): [{ at, say, heard }], nieuwste eerst
+  timerCmd: null,                // focus via Atlas: { action: 'start'|'stop', minutes, course, topic, sessionKind, task_id, at }
   setOn: (on) => { try { localStorage.setItem(KEY, on ? '1' : '0') } catch {} set({ on }) },
   toggle: () => get().setOn(!get().on),
   setStatus: (status) => set({ status }),
@@ -24,7 +26,7 @@ export const useLiveStore = create((set, get) => ({
   addLog: (text) => set(s => ({ log: [{ at: Date.now(), text }, ...s.log].slice(0, 30) })),
   setJarvis: (patch) => set(s => ({ jarvis: { ...s.jarvis, ...patch, at: Date.now() } })),
   setTopic: ({ title, points, clear }) => set(s => clear
-    ? { topic: { title: '', points: [] }, log: [], jarvis: { phase: 'idle', reply: '', tools: [], monthSpend: s.jarvis.monthSpend, at: 0 } }
+    ? { topic: { title: '', points: [] }, log: [], subs: [], jarvis: { phase: 'idle', reply: '', tools: [], monthSpend: s.jarvis.monthSpend, at: 0 } }
     : { topic: { title: title !== undefined ? title : s.topic.title, points: points !== undefined ? points : s.topic.points } }),
   toast: (text, sub) => {
     const id = ++toastId
@@ -32,6 +34,8 @@ export const useLiveStore = create((set, get) => ({
     setTimeout(() => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) })), 5500)
   },
   setShow: (show) => set({ show: { ...show, at: Date.now() } }),
+  addSub: (say, heard) => set(s => ({ subs: [{ at: Date.now(), say: say || '', heard: heard || '' }, ...s.subs].slice(0, 8) })),
+  setTimerCmd: (cmd) => set({ timerCmd: cmd ? { ...cmd, at: Date.now() } : null }),
   // Kort oplichten van losse onderdelen: { area: 'taken'|'recap'|'note'|'geld', keys: [...], at }
   flash: null,
   setFlash: (area, keys, extra = {}) => set({ flash: { ...extra, area, keys: (keys || []).map(k => (typeof k === 'number' ? k : String(k))), at: Date.now() } }),

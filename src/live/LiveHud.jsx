@@ -57,7 +57,7 @@ const hhmm = (ts) => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit',
 const fmtDur = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 
 export default function LiveHud({ onClose, isMobile, activePage }) {
-  const { status, topic, log, toasts, pulse, jarvis: remoteJarvis } = useLiveStore()
+  const { status, topic, log, toasts, pulse, subs, jarvis: remoteJarvis } = useLiveStore()
   const jarvis = useJarvisLive({ activePage })
   const [draft, setDraft] = useState('')
   const [collapsed, setCollapsed] = useState(() => {
@@ -97,7 +97,7 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
     : (remoteJarvis.reply ? { text: remoteJarvis.reply, tools: remoteJarvis.tools || [] } : null)
   const heardText = jarvis.heard || (!jarvis.liveReply ? remoteJarvis.heard : '') || ''
   const activePhase = jarvis.phase !== 'idle' ? jarvis.phase : (remoteJarvis.phase || 'idle')
-  const empty = !topic.title && !topic.points.length && !log.length && !lastReply && !heardText
+  const empty = !topic.title && !topic.points.length && !log.length && !lastReply && !heardText && !subs.length
   const statusText = PHASE_LABEL[activePhase] || STATUS[status] || status
   const dotClass = activePhase !== 'idle' ? `is-${activePhase}` : `is-${status}`
 
@@ -225,6 +225,20 @@ export default function LiveHud({ onClose, isMobile, activePage }) {
 
           {status === 'error' && (
             <p className="hl-warn">Geen verbinding met het live-kanaal. Draai eenmalig de migratie <code>add_hypex_live.sql</code> in Supabase.</p>
+          )}
+
+          {/* Ondertitels van Atlas (Claude, bv. via de telefoon): laatste antwoord groot, eerdere regels klein */}
+          {subs.length > 0 && (
+            <section className="hl-sec hl-subs" aria-live="polite">
+              <div className="hl-mono">ATLAS · {hhmm(subs[0].at)}</div>
+              {subs[0].heard && <div className="hl-sub-heard">Jij: {subs[0].heard}</div>}
+              {subs[0].say && <div className="hl-sub-now">{subs[0].say}</div>}
+              {subs.length > 1 && (
+                <ol className="hl-sub-prev">
+                  {subs.slice(1, 5).map((x, i) => <li key={x.at + '-' + i}>{x.heard && <span className="hl-sub-heard">Jij: {x.heard} · </span>}{x.say}</li>)}
+                </ol>
+              )}
+            </section>
           )}
 
           {heardText && (

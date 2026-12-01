@@ -2,7 +2,9 @@
 // get_context = compacte briefing aan het begin van elk gesprek (wie Atlas is, nu, doelen, signalen, geheugen, vorig gesprek);
 // remember / update_memory / forget / end_session = geheugen tussen chats (tabel atlas_memory, migratie add_atlas.sql).
 
-const { helpers: H } = require('./planner')
+const planner = require('./planner')
+const { helpers: H } = planner
+const live = require('./live')
 
 const PERSONA = 'Je bent Atlas, Fachri\'s persoonlijke assistent (uitspraak: "FAG-ri", ch als de g in "lachen"). '
   + 'Praat als een vriend: natuurlijk, eerlijk, beetje humor, kort als hij haast heeft. Denk vooruit en kom zelf met dingen (signalen hieronder), '
@@ -26,6 +28,16 @@ const TOOLS = [
     inputSchema: S({ id: { type: 'string' } }, ['id']), annotations: { destructiveHint: true } },
   { name: 'end_session', description: 'Aan het eind van een gesprek: samenvatting in 2–4 zinnen (waar het over ging, wat is afgesproken, wat de volgende keer terug moet komen). Komt in get_context van het volgende gesprek.',
     inputSchema: S({ summary: { type: 'string' } }, ['summary']) },
+  { name: 'set_rhythm', description: 'Dagritme aanpassen: ochtendbriefing en avondafsluiting (pushmelding) aan/uit en tijd (HH:MM).',
+    inputSchema: S({ briefing_on: { type: 'boolean' }, briefing_time: { type: 'string', description: 'HH:MM' }, evening_on: { type: 'boolean' }, evening_time: { type: 'string', description: 'HH:MM' } }) },
+  { name: 'start_focus', description: 'Focus starten als Fachri zegt "focus, een uur school": timer in Dash (springt naar Focus) + melding als hij klaar is, ook als Dash dicht is. Vraag daarna wat hij gedaan heeft (sessie aanvullen met update_focus_session, of log_focus_session als hij niet in de app liep).',
+    inputSchema: S({ minutes: { type: 'number', description: 'Duur in minuten (5–180)' }, course: { type: 'string', description: 'Vak (naam, code of id)' }, topic: { type: 'string', description: 'Onderwerp' },
+      kind: { type: 'string', enum: ['Lezen', 'Opdracht', 'Oefenen', 'Herhalen'] }, task_id: { type: 'string' } }, ['minutes']) },
+  { name: 'stop_focus', description: 'Lopende focus-timer stoppen.', inputSchema: S({}) },
+  { name: 'log_life', description: 'Sport of eten loggen in een paar woorden (zonder bevestiging). sport: wat + minuten (vinkt ook een sport-routine van vandaag af). meal: wat hij at + grove schatting eiwitten (protein_g).',
+    inputSchema: S({ kind: { type: 'string', enum: ['sport', 'meal'] }, text: { type: 'string' }, minutes: { type: 'number' }, protein_g: { type: 'number' }, date: { type: 'string', description: 'YYYY-MM-DD (standaard vandaag)' } }, ['kind', 'text']) },
+  { name: 'list_life', description: 'Gelogde sport en maaltijden per dag (standaard 7 dagen).',
+    inputSchema: S({ kind: { type: 'string', enum: ['sport', 'meal'] }, days: { type: 'number' } }), annotations: { readOnlyHint: true } },
 ]
 const NAMES = new Set(TOOLS.map(t => t.name))
 
@@ -50,6 +62,12 @@ async function getContext(sb, uid) {
     safe(sb.from('pomodoro_sessions').select('duration_minutes, completed_at, course_id, mode').eq('user_id', uid).gte('completed_at', H.toUTC(H.addDays(today, -14)).toISOString())),
     safe(sb.from('atlas_memory').select('id, kind, area, text, pinned, created_at, updated_at').eq('user_id', uid).order('updated_at', { ascending: false }).limit(300)),
   ])
+  const [timerR, lifeR, pantryR] = await Promise.all([
+    safe(sb.from('timer_sessions').select('end_time, mode').eq('user_id', uid).maybeSingle()),
+    safe(sb.from('life_logs').select('kind, day, text, minutes, protein_g').eq('user_id', uid).gte('day', H.addDays(today, -60))),
+    safe(sb.from('notes').select('content').eq('user_id', uid).ilike('title', 'voorraad%').limit(1)),
+  ])
+  const life = lifeR.data || []
   const tasks = tasksR.data || [], comps = compsR.data || []
   const open = tasks.filter(t => !t.completed)
   const logsOn = (d) => comps.filter(c => c.day === d)
@@ -72,7 +90,13 @@ async function getContext(sb, uid) {
       over_min: Math.round((+next.start - (next.travel_before || 0) * 60000 - now) / 60000),
     } } : {}),
     vandaag_nog: `${restAgenda.length} agenda-items, ${todayTasks.length} open taken, ${routinesOpen.length} routines open`,
+    ...(timerR.data && +new Date(timerR.data.end_time) > now ? { focus: `${timerR.data.mode === 'work' ? 'Focus' : 'Pauze'} loopt tot ${H.localHM(timerR.data.end_time)}` } : {}),
   }
+  const meals = life.filter(l => l.kind === 'meal' && l.day === today)
+  const protein = meals.reduce((a, m) => a + (m.protein_g || 0), 0)
+  const eten = meals.length ? `${meals.length} maaltijd(en): ${meals.map(m => m.text).join('; ')}${protein ? ` · ~${protein} g eiwit` : ''}` : null
+  const pantryText = pantryR.data?.[0]?.content
+  const pantry = pantryText ? String(pantryText).split('\n').slice(1).map(l => l.replace(/^\s*(- \[[ xX]\]|- |\d+\. )/, '').trim()).filter(Boolean).slice(0, 30).join(', ') : null
 
   // ── signalen ──
   const sig = []
@@ -94,10 +118,11 @@ async function getContext(sb, uid) {
   if (urgent.length) sig.push({ s: `Urgent vandaag: ${urgent.map(t => t.title).join(', ')}`, ids: urgent.map(t => `task:${t.id}`) })
   // Sport (simpel: routine/taak die op sport lijkt; later een eigen sportfunctie)
   const sportTasks = tasks.filter(t => SPORT_RE.test(t.title || ''))
-  if (!sportTasks.length) sig.push({ s: 'Nog geen sportroutine in Hypex (doel: goede fysiek) — stel voor er een te maken (bv. routine "Sporten")', area: 'sport' })
+  const sportLogs = life.filter(l => l.kind === 'sport').map(l => l.day)
+  if (!sportTasks.length && !sportLogs.length) sig.push({ s: 'Nog geen sportroutine in Hypex (doel: goede fysiek) — stel voor er een te maken (bv. routine "Sporten")', area: 'sport' })
   else {
     const ids = new Set(sportTasks.map(t => t.id))
-    const days = [...comps.filter(c => ids.has(c.task_id) || SPORT_RE.test(c.title || '')).map(c => c.day), ...sportTasks.map(t => t.last_completed_date).filter(Boolean)].sort()
+    const days = [...comps.filter(c => ids.has(c.task_id) || SPORT_RE.test(c.title || '')).map(c => c.day), ...sportTasks.map(t => t.last_completed_date).filter(Boolean), ...sportLogs].sort()
     const last = days[days.length - 1]
     const n = last ? dayDiff(last, today) : null
     if (n === null || n >= 3) sig.push({ s: n === null ? 'Sporten nog nooit afgevinkt' : `${n} dagen niet gesport (laatst ${last})`, area: 'sport' })
@@ -126,6 +151,7 @@ async function getContext(sb, uid) {
 
   return {
     atlas: PERSONA, nu, doelen: goals, signalen: sig.slice(0, 10), onthouden: facts,
+    ...(eten ? { vandaag_gegeten: eten } : {}), ...(pantry ? { voorraad: pantry } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),
     ...(memR.error ? { let_op: 'Geheugen nog niet beschikbaar: migratie add_atlas.sql is nog niet gedraaid.' } : {}),
   }
@@ -171,7 +197,65 @@ async function callTool(sb, uid, name, args = {}) {
     if (old?.length) await tbl().delete().in('id', old.map(o => o.id))
     return { saved: true }
   }
+  if (name === 'set_rhythm') {
+    const patch = { user_id: uid, updated_at: new Date().toISOString() }
+    for (const k of ['briefing_on', 'evening_on']) if (args[k] !== undefined) patch[k] = !!args[k]
+    for (const k of ['briefing_time', 'evening_time']) if (args[k] !== undefined) { H.need(H.isHM(args[k]), `${k} moet HH:MM zijn`); patch[k] = args[k] }
+    // Nieuwe tijd die vandaag nog moet komen → vandaag alsnog sturen
+    const nowHM = H.localHM(Date.now())
+    if (args.briefing_time && args.briefing_time >= nowHM) patch.last_briefing = null
+    if (args.evening_time && args.evening_time >= nowHM) patch.last_evening = null
+    const { data, error } = await sb.from('atlas_settings').upsert(patch, { onConflict: 'user_id' }).select('briefing_on, briefing_time, evening_on, evening_time').single()
+    if (error) throw new Error(error.message)
+    return { rhythm: { ...data, briefing_time: String(data.briefing_time).slice(0, 5), evening_time: String(data.evening_time).slice(0, 5) } }
+  }
+  if (name === 'start_focus') {
+    const minutes = Math.round(Number(args.minutes))
+    H.need(minutes >= 1 && minutes <= 180, 'minutes moet tussen 1 en 180 liggen')
+    const end = new Date(Date.now() + minutes * 60000)
+    // timer_sessions → pomodoro-cron stuurt een melding als hij klaar is, ook als Dash dicht is
+    await sb.from('timer_sessions').upsert({ user_id: uid, end_time: end.toISOString(), mode: 'work', sessions_in_cycle: 0, sessions_per_long: 4, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+    await live.broadcast(uid, { kind: 'timer', action: 'start', minutes, course: args.course || null, topic: args.topic || null, sessionKind: args.kind || null, task_id: args.task_id || null })
+    return { started: true, minutes, ends_at: H.localHM(end), ...(args.course ? { course: args.course } : {}) }
+  }
+  if (name === 'stop_focus') {
+    await sb.from('timer_sessions').delete().eq('user_id', uid)
+    await live.broadcast(uid, { kind: 'timer', action: 'stop' })
+    return { stopped: true }
+  }
+  if (name === 'log_life') {
+    H.need(['sport', 'meal'].includes(args.kind), 'kind moet sport of meal zijn')
+    const text = String(args.text || '').trim()
+    H.need(text, 'text is verplicht')
+    const day = H.optDate(args.date, 'date') || H.todayLocal()
+    const row = { user_id: uid, kind: args.kind, day, text, ...(args.minutes ? { minutes: Math.round(args.minutes) } : {}), ...(args.protein_g ? { protein_g: Math.round(args.protein_g) } : {}) }
+    const { data, error } = await sb.from('life_logs').insert(row).select('id, kind, day, text, minutes, protein_g').single()
+    if (error) throw new Error(error.message)
+    const out = { logged: data }
+    // Sport vandaag → sport-routine van vandaag ook afvinken (zelfde logica als complete_task)
+    if (args.kind === 'sport' && day === H.todayLocal()) {
+      const { data: rts } = await sb.from('tasks').select('*').eq('user_id', uid).not('recurrence', 'is', null)
+      const { data: logs } = await sb.from('task_completions').select('task_id, day').eq('user_id', uid).eq('day', day)
+      const r = (rts || []).find(t => SPORT_RE.test(t.title || '') && H.routineDueOn(t, day, day, logs || []) && !H.routineDoneOn(t, day, logs || []))
+      if (r) { await planner.callTool(sb, uid, 'complete_task', { id: r.id }); out.routine_done = r.title }
+    }
+    return out
+  }
+  if (name === 'list_life') {
+    const days = Math.min(60, Math.max(1, Math.round(args.days || 7)))
+    let q = sb.from('life_logs').select('kind, day, text, minutes, protein_g').eq('user_id', uid).gte('day', H.addDays(H.todayLocal(), -(days - 1))).order('day').order('created_at')
+    if (args.kind) q = q.eq('kind', args.kind)
+    const { data, error } = await q
+    if (error) throw new Error(error.message)
+    const byDay = {}
+    for (const l of data || []) {
+      const d = (byDay[l.day] ||= { sport: [], meals: [], protein_g: 0 })
+      if (l.kind === 'sport') d.sport.push(l.minutes ? `${l.text} (${l.minutes} min)` : l.text)
+      else { d.meals.push(l.text); d.protein_g += l.protein_g || 0 }
+    }
+    return { days: byDay }
+  }
   throw new Error(`Onbekende tool: ${name}`)
 }
 
-module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, PERSONA }
+module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, PERSONA, getContext }
