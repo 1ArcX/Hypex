@@ -11,6 +11,7 @@
 
 const { createClient } = require('@supabase/supabase-js')
 const { processTransaction, unlinkExpense, atmCounterparty, normalizeCounterparty, rebaseManual } = require('../bank/bankCore')
+const bankSync = require('../bank/bank') // sync_bank: nieuwe ING-transacties ophalen zonder dat de app open is
 const planner = require('./planner') // agenda, werkuren, taken, notities (Hypex-connector)
 const study = require('./study') // Focus (vakken, studiesessies) + Recap
 const live = require('./live') // Hypex Live: seintjes naar de geopende app (Realtime)
@@ -258,6 +259,14 @@ const TOOLS = [
       group_by: { type: 'string', enum: ['counterparty'], description: 'Totalen per tegenpartij (winkel) i.p.v. losse transacties' },
       from: { type: 'string', description: 'Vanaf YYYY-MM-DD' }, to: { type: 'string', description: 'T/m YYYY-MM-DD' },
       limit: { type: 'number', description: 'Max. aantal (standaard 50, max 300)' } } }, annotations: { readOnlyHint: true } },
+  { name: 'sync_bank', description: 'Nieuwe ING-transacties en saldo\'s nu ophalen (anders gebeurt dat alleen als de app opent of om 06:00). get_bank_balances en list_bank_transactions doen dit zelf al als de laatste sync > 3 uur oud is. Max. één keer per uur, tenzij force (de bank staat maar een paar syncs per dag toe).',
+    inputSchema: { type: 'object', properties: { force: { type: 'boolean', description: 'Ook als er < 1 uur geleden al gesynct is' } } } },
+  { name: 'set_bank_rule', description: 'Regel: afschrijvingen van een tegenpartij (winkel) voortaan in een vaste categorie zetten, bv. match "plus" → boodschappen (geldt voor elk filiaal: "PLUS Arnhem", "PLUS Utrecht"). Meerdere winkels tegelijk via matches. Zonder category: alle regels tonen. category null = regel verwijderen. apply_existing = ook bestaande, al toegevoegde uitgaven van die winkel omzetten (vanaf from). Vraag eerst bevestiging.',
+    inputSchema: { type: 'object', properties: {
+      matches: { type: 'array', items: { type: 'string' }, description: 'Winkelnamen zoals op het afschrift, bv. ["plus", "albert heijn", "jumbo", "lidl"]' },
+      category: { type: ['string', 'null'], description: 'Categorie-id (zie get_budget_config); null = regels verwijderen' },
+      apply_existing: { type: 'boolean', description: 'Ook bestaande uitgaven van deze winkels omzetten' },
+      from: { type: 'string', description: 'Bij apply_existing: vanaf YYYY-MM-DD (standaard begin van deze maand)' } } } },
   { name: 'process_bank_transaction', description: 'Een banktransactie verwerken of opnieuw verwerken. add = toevoegen als uitgave/inkomen/spaaractie (optioneel andere soort of categorie; een afwijkende categorie wordt onthouden voor die tegenpartij). Op een al toegevoegde transactie (status added) zet add de gekoppelde uitgave om, bv. inkomen → terugbetaling (output: before/after). ignore = negeren; bij status added wordt de gekoppelde uitgave dan verwijderd. Werkt ook voor ignored en matched. Vraag eerst bevestiging.',
     inputSchema: { type: 'object', properties: {
       id: { type: 'string' }, action: { type: 'string', enum: ['add', 'ignore'] },
@@ -407,6 +416,51 @@ async function updateSavingsAccount(uid, args) {
   return { updated: { before: view(acc), after: view({ ...acc, ...patch }) }, ...(acc.manual ? {} : { note: 'Naam alleen in Hypex aangepast; bij ING blijft de naam hetzelfde.' }) }
 }
 
+// Bankregels (budget_config.bank_rules): { tegenpartij-sleutel: categorie }. Een korte sleutel ("plus") geldt voor
+// elke tegenpartij die ermee begint; specifiekere geleerde regels ("plus arnhem") die hem zouden overstemmen gaan weg.
+async function setBankRule(uid, args) {
+  const { data: cfg } = await supabase.from('budget_config').select('bank_rules, custom_categories').eq('user_id', uid).maybeSingle()
+  const rules = { ...(cfg?.bank_rules || {}) }
+  if (args.category === undefined) return { rules }
+  const keys = (args.matches || []).map(normalizeCounterparty).filter(Boolean)
+  if (!keys.length) throw new Error('matches is verplicht, bv. ["plus"]')
+  if (args.category !== null) {
+    const full = await getConfig(uid)
+    if (!allCategories(full).some(c => c.id === args.category)) throw new Error(`Onbekende categorie "${args.category}"`)
+  }
+  const removed = []
+  for (const k of keys) {
+    for (const r of Object.keys(rules)) if (r === k || r.startsWith(k + ' ')) { if (r !== k) removed.push(`${r} → ${rules[r]}`); delete rules[r] }
+    if (args.category !== null) rules[k] = args.category
+  }
+  const { error } = await supabase.from('budget_config').update({ bank_rules: rules }).eq('user_id', uid)
+  if (error) throw new Error(error.message)
+  const out = { rules: Object.fromEntries(keys.map(k => [k, rules[k] || null])), ...(removed.length ? { replaced: removed } : {}) }
+  if (args.category && args.apply_existing) {
+    const now = new Date()
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(args.from || '') ? args.from : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+    const { data: txs } = await supabase.from('bank_transactions').select('id, counterparty, expense_id, suggested_kind')
+      .eq('user_id', uid).lt('amount', 0).gte('booking_date', from).in('status', ['added', 'pending', 'new'])
+    const hit = (txs || []).filter(t => { const k = normalizeCounterparty(t.counterparty); return keys.some(m => k === m || k.startsWith(m + ' ')) })
+    const expIds = [...new Set(hit.filter(t => t.expense_id).map(t => t.expense_id))]
+    let changed = 0
+    if (expIds.length) {
+      const { data: rows } = await supabase.from('expenses').select('id, category, is_income, is_savings_contribution, is_savings_withdrawal, is_loan_repayment').eq('user_id', uid).in('id', expIds)
+      const ids = (rows || []).filter(e => !e.is_income && !e.is_savings_contribution && !e.is_savings_withdrawal && !e.is_loan_repayment && e.category !== args.category).map(e => e.id)
+      if (ids.length) {
+        const { error: e2 } = await supabase.from('expenses').update({ category: args.category }).eq('user_id', uid).in('id', ids)
+        if (e2) throw new Error(e2.message)
+      }
+      changed = ids.length
+    }
+    const sugIds = hit.filter(t => t.suggested_kind === 'uitgave').map(t => t.id)
+    if (sugIds.length) await supabase.from('bank_transactions').update({ suggested_category: args.category }).in('id', sugIds)
+    out.existing_changed = changed
+    out.from = from
+  }
+  return out
+}
+
 async function callTool(name, args = {}) {
   const uid = await userId()
   if (live.NAMES.has(name)) return live.callTool(uid, name, args)
@@ -494,6 +548,12 @@ async function callToolInner(uid, name, args) {
     if (error) throw new Error(error.message)
     if (!data) throw new Error('Transactie niet gevonden')
     return { deleted: slim(data), ...(bank.length ? { bank_transactions: bank } : {}) }
+  }
+  if (name === 'sync_bank') return bankSync.syncForUser(uid, { force: !!args.force })
+  if (name === 'set_bank_rule') return setBankRule(uid, args)
+  if (name === 'get_bank_balances' || name === 'list_bank_transactions') {
+    // Verouderd? Eerst even bij de bank kijken (stil; een mislukte sync blokkeert het lezen niet)
+    await bankSync.syncForUser(uid, { maxAgeMs: 3 * 60 * 60 * 1000 }).catch(() => null)
   }
   if (name === 'get_bank_balances') return bankBalances(uid)
   if (name === 'list_bank_transactions') {
@@ -616,7 +676,7 @@ async function callToolInner(uid, name, args) {
 const GELD_INSTRUCTIONS = 'Geld-app van Fachri (Hypex Dash). Bedragen in euro. Gebruik get_overview voor de stand van een maand, ' +
   'list_expenses om transacties te vinden (ids nodig voor wijzigen/verwijderen) en get_budget_config voor categorieën en instellingen. ' +
   'Bankkoppeling (ING, alleen-lezen): get_bank_balances voor saldo\'s, spaarrekeningen en spaardoelen (spaarrekeningen worden door ING niet gedeeld en zijn zelf bijgehouden), ' +
-  'list_bank_transactions voor de afschriften (zoeken op winkel met search, totalen per winkel met group_by=counterparty) en de inbox, process_bank_transaction om de inbox te verwerken. ' +
+  'list_bank_transactions voor de afschriften (zoeken op winkel met search, totalen per winkel met group_by=counterparty) en de inbox, process_bank_transaction om de inbox te verwerken. Nieuwe afschrijvingen ophalen: sync_bank (lezen synct zelf als het > 3 uur oud is). Vaste categorie per winkel: set_bank_rule. ' +
   'Vaste inkomsten (zorgtoeslag, studiefinanciering, salaris): get_budget_config → recurring_income_status laat per bron zien of de lopende periode is ingevuld. Vul een betaling in met fill_recurring_income (niet met add_expense of process_bank_transaction, anders blijft "Invullen" in de app open en ontstaat er snel een dubbele boeking); hoort er een banktransactie of losse boeking bij, geef die mee (bank_transaction_id / expense_id). Geeft process_bank_transaction een recurring_income_suggestion, stel dan voor om die bron zo in te vullen. ' +
   'paid_from_savings = uitgave van spaargeld (telt niet tegen het budget); savings_type geldt alleen voor spaaropnames. ' +
   'Uitgaven tijdens een eerdere vakantie (vacation_history) tellen niet tegen het maandbudget; get_overview toont ze onder vacation_excluded. ' +

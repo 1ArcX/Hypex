@@ -39,7 +39,7 @@ const AREA = {
   log_focus_session: 'focus', update_focus_session: 'focus', save_focus_course: 'focus', save_course_date: 'focus',
   save_topic: 'focus', save_grade_part: 'focus', delete_focus_item: 'focus',
   save_recap: 'recap',
-  add_expense: 'geld', update_expense: 'geld', delete_expense: 'geld', process_bank_transaction: 'geld',
+  add_expense: 'geld', update_expense: 'geld', delete_expense: 'geld', process_bank_transaction: 'geld', sync_bank: 'geld', set_bank_rule: 'geld',
   update_budget_config: 'geld', fill_recurring_income: 'geld', manage_category: 'geld', update_savings_account: 'geld',
 }
 const ACTIONS = ['created', 'updated', 'completed', 'reopened', 'deleted']
@@ -50,6 +50,8 @@ function changeOf(name, args, result) {
   const area = AREA[name]
   if (!area) return null
   if (name === 'close_day' && !args.apply) return null // alleen bekijken
+  if (name === 'set_bank_rule' && args.category === undefined) return null // alleen regels bekijken
+  if (name === 'sync_bank' && !(result && result.synced)) return null
   const action = ACTIONS.find(a => result && result[a]) || (name.startsWith('delete') ? 'deleted' : name.startsWith('create') || name.startsWith('add') ? 'created' : 'updated')
   const raw = (result && (result[action] || result.added || result.saved || result.logged)) || {} // add_expense geeft { added }, save_recap soms { saved }
   const it = Array.isArray(raw) ? {} : raw
@@ -102,7 +104,7 @@ const TOOLS = [
         date: { type: 'string', description: 'YYYY-MM-DD (agenda: dag/week; geld: dag of begin van een periode)' },
         work: { type: 'string', enum: ['week', 'month'], description: 'dashboard: werkuren-kaart op week of maand (periode) zetten en oplichten (+ date = welke week/maand)' },
         to: { type: 'string', description: 'geld: einde van de periode (YYYY-MM-DD), bv. vorige week = date maandag + to zondag' },
-        ids: { type: 'array', items: { type: 'string' }, description: 'Items oplichten. agenda: feed:<id>, event:<id> of task:<id>; taken: task:<id> (takenlijst); geld: uitgave-ids; focus: onderwerp/datum/sessie (naam of id)' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Items oplichten. agenda: feed:<id>, event:<id> of task:<id> (een kale taak-id uit get_today mag ook); alle besproken items, niet alleen de eerste; taken: task:<id> (takenlijst); geld: uitgave-ids; focus: onderwerp/datum/sessie (naam of id)' },
         type: { type: 'string', description: 'agenda: alle items van dit type in beeld oplichten (Werk, School, Sport…)' },
         slot: { type: 'object', properties: { start: HM, end: HM }, description: 'agenda: tijdvak op date oplichten' },
         proposal: { type: 'object', properties: { title: { type: 'string' }, type: { type: 'string' } }, description: 'agenda + slot: voorstel als spook-blok; de gebruiker accepteert (wordt een taak) of weigert' },
@@ -170,7 +172,7 @@ async function afterTool(uid, name, args, result) {
 
 const INSTRUCTIONS = 'Hypex Live: Fachri heeft Hypex vaak open terwijl hij met je praat (vaak spraak). Toon waar het over gaat met hypex_show '
   + '(dag/week, items via ids of type, tijdvak + voorstel, kaarten via section, tab, notitiemap) en zet onderwerp/punten in dezelfde aanroep. '
-  + 'Hooguit één hypex_show per antwoord; geen bevestiging nodig. Wijzigingen via andere tools verschijnen vanzelf live. '
+  + 'Noem je meerdere items (bv. de hele dag), geef dan de ids van ALLE genoemde items mee, niet alleen de eerste. Hooguit één hypex_show per antwoord; geen bevestiging nodig. Wijzigingen via andere tools verschijnen vanzelf live. '
   + 'Bespaar tokens: haal alleen op wat nodig is (korte periodes), en vraag niet opnieuw op wat je al weet.'
 
 module.exports = { TOOLS, NAMES, callTool, afterTool, changeOf, broadcast, INSTRUCTIONS, topic }

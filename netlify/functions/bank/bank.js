@@ -483,4 +483,18 @@ exports.handler = async (event) => {
   }
 }
 
+/** Sync voor één gebruiker vanaf de server (Hypex-connector): zonder PSU-headers, dus telt mee voor het
+ *  bank-limiet van ~4 achtergrond-syncs per dag; daarom standaard max. één keer per uur. */
+exports.syncForUser = async (uid, { force = false, maxAgeMs = SYNC_MIN_GAP } = {}) => {
+  if (!APP_ID) return { error: 'Bankkoppeling niet ingesteld' }
+  const conn = await getConnection(uid)
+  if (!conn?.session_id) return { error: 'Nog geen bankkoppeling' }
+  const age = conn.last_synced_at ? Date.now() - new Date(conn.last_synced_at).getTime() : Infinity
+  if (!force && age < maxAgeMs) return { synced: false, reason: 'net al bijgewerkt', last_synced_at: conn.last_synced_at }
+  psuHeaders = {}
+  const r = await syncConnection(conn)
+  const st = await status(uid)
+  return { synced: !r.skipped && !r.expired && !r.error, ...r, last_synced_at: st.last_synced_at, new_count: st.new_count, ...(st.last_error ? { last_error: st.last_error } : {}) }
+}
+
 exports._internal = { jwt, mapTransaction, pickBalance, accountKind, resolvePending, updateManualSavings, matchExisting }

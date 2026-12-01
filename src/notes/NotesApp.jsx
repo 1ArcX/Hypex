@@ -68,7 +68,7 @@ function Screen({ title, back, onBack, right, toolbar, large = true, children, s
   )
 }
 
-export default function NotesApp({ userId, syncTrigger, openNoteId, onHome }) {
+export default function NotesApp({ userId, syncTrigger, openNoteId, openNoteAt, onHome }) {
   const isDesktop = useIsDesktop()
   const data = useNotes(userId, syncTrigger)
   const { folders, notes, loaded, dbError, needsMigration } = data
@@ -152,12 +152,12 @@ export default function NotesApp({ userId, syncTrigger, openNoteId, onHome }) {
 
   const shared = { data, fh, folders, notes, loaded, needsMigration, pin, done, removeNote, setMenu, setAlert, folderMenuItems, noteMenuItems, newDividerItem, dividerMenuItems }
   return isDesktop
-    ? <MacNotes {...shared} openNoteId={openNoteId} overlays={overlays} />
-    : <PhoneNotes {...shared} openNoteId={openNoteId} onHome={onHome} overlays={overlays} />
+    ? <MacNotes {...shared} openNoteId={openNoteId} openNoteAt={openNoteAt} overlays={overlays} />
+    : <PhoneNotes {...shared} openNoteId={openNoteId} openNoteAt={openNoteAt} onHome={onHome} overlays={overlays} />
 }
 
 // ═══════════════════════════════ Mac ═══════════════════════════════════
-function MacNotes({ data, fh, folders, notes, loaded, needsMigration, pin, done, removeNote, setMenu, setAlert, folderMenuItems, noteMenuItems, newDividerItem, dividerMenuItems, openNoteId, overlays }) {
+function MacNotes({ data, fh, folders, notes, loaded, needsMigration, pin, done, removeNote, setMenu, setAlert, folderMenuItems, noteMenuItems, newDividerItem, dividerMenuItems, openNoteId, openNoteAt, overlays }) {
   const [folderKey, setFolderKey] = useState(() => localStorage.getItem('notes_folder') || 'all')
   const [selectedId, setSelectedId] = useState(null)
   const [query, setQuery] = useState('')
@@ -183,10 +183,12 @@ function MacNotes({ data, fh, folders, notes, loaded, needsMigration, pin, done,
   }, [key, loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Vanuit de zoekpalette
+  // (ook Hypex Live: elke sprong opnieuw, en wachten tot een net gemaakte notitie in de lijst staat)
+  const jumpDone = useRef(null)
   useEffect(() => {
-    if (!openNoteId || !loaded) return
-    if (notes.some(n => n.id === openNoteId)) { setFolderKey('all'); setSelectedId(openNoteId) }
-  }, [openNoteId, loaded]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!openNoteId || !loaded || jumpDone.current === (openNoteAt ?? openNoteId)) return
+    if (notes.some(n => n.id === openNoteId)) { jumpDone.current = openNoteAt ?? openNoteId; setFolderKey('all'); setSelectedId(openNoteId) }
+  }, [openNoteId, openNoteAt, loaded, notes]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (k) => { data.flush(); setFolderKey(k); setQuery(''); try { localStorage.setItem('notes_folder', k) } catch {} }
   // Hypex Live: Claude opent een map (hypex_show view=notities, folder="Updates")
@@ -280,7 +282,7 @@ function MacNotes({ data, fh, folders, notes, loaded, needsMigration, pin, done,
 }
 
 // ═══════════════════════════════ iPhone ════════════════════════════════
-function PhoneNotes({ data, fh, folders, notes, loaded, needsMigration, pin, done, removeNote, setMenu, setAlert, folderMenuItems, noteMenuItems, newDividerItem, dividerMenuItems, openNoteId, onHome, overlays }) {
+function PhoneNotes({ data, fh, folders, notes, loaded, needsMigration, pin, done, removeNote, setMenu, setAlert, folderMenuItems, noteMenuItems, newDividerItem, dividerMenuItems, openNoteId, openNoteAt, onHome, overlays }) {
   const [editFolders, setEditFolders] = useState(false) // "Wijzig": mappen slepen, scheidingslijnen
   const sort = useSortable({ ids: data.entries.map(e => e.id), onReorder: data.reorder, disabled: data.needsDividerMigration })
   const kbProxy = useRef(null) // onzichtbaar veld: houdt het toetsenbord open tot de nieuwe notitie er is
@@ -304,11 +306,14 @@ function PhoneNotes({ data, fh, folders, notes, loaded, needsMigration, pin, don
   }
 
   // Vanuit de zoekpalette
+  const jumpDone = useRef(null)
   useEffect(() => {
-    if (!openNoteId || !loaded) return
+    if (!openNoteId || !loaded || jumpDone.current === (openNoteAt ?? openNoteId)) return
     const n = notes.find(x => x.id === openNoteId)
-    if (n) setStack([{ type: 'folders', key: 'folders' }, { type: 'list', folder: n.folder_id || 'none', key: 'list' }, { type: 'note', id: n.id, key: 'note-' + n.id }])
-  }, [openNoteId, loaded]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!n) return
+    jumpDone.current = openNoteAt ?? openNoteId
+    setStack([{ type: 'folders', key: 'folders' }, { type: 'list', folder: n.folder_id || 'none', key: 'list' }, { type: 'note', id: n.id, key: 'note-' + n.id }])
+  }, [openNoteId, openNoteAt, loaded, notes]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // iOS opent het toetsenbord alleen bij focus binnen dezelfde tik: eerst een verborgen veld focussen,
   // de editor neemt de focus over zodra hij er is (dan blijft het toetsenbord open).

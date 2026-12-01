@@ -640,6 +640,7 @@ async function handleLiveSession(uid, body) {
     `- Na een wijziging (taak aangemaakt/verplaatst) is de snapshot verouderd: gebruik dan get_today voor die dag.`,
     `- Roep altijd hypex_show aan zodat het scherm (ook de pc-monitor) live meespringt!`,
     `- BELANGRIJK bij agenda/volgende week: geef ALTIJD date mee in hypex_show (bv. voor volgende week date="${anchors.nextMon}") zodat de agenda echt naar die week springt! Voor werkdagen/werkuren geef je ook type="Werk" mee.`,
+    `- Uitspraak: Fachri = "FAG-ri" (de ch als de g in "lachen", niet als k of sj).`,
     `- Vraag bij verwijderen of budgetwijzigingen eerst kort bevestiging.`,
     `- Volgorde: eerst je tools (ook hypex_show), daarna EENMAAL je antwoord. Herhaal jezelf nooit, ook niet na een tool-resultaat.`,
     `- Reageer alleen op wat Fachri echt zegt. Hoor je alleen ruis, een half woord of je eigen stem terug, zeg dan niets. Is zijn vraag onduidelijk, vraag dan kort wat hij bedoelt in plaats van te gokken.`,

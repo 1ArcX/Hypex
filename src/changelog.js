@@ -6,6 +6,18 @@
 
 export const RELEASES = [
   {
+    id: 74,
+    date: '2026-12-01',
+    title: 'Claude: bank bijwerken, winkelregels en alles oplichten',
+    items: [
+      { area: 'geld', text: "Claude kan zelf nieuwe ING-afschrijvingen ophalen, ook als de app dicht is; bij het opvragen van saldo of afschriften gebeurt dat vanzelf als de laatste keer meer dan 3 uur geleden is." },
+      { area: 'geld', text: "Je kunt via Claude een vaste categorie per winkel instellen (bijv. PLUS, Albert Heijn, Jumbo en Lidl naar Boodschappen). Zo'n regel geldt voor elk filiaal en kan ook je bestaande uitgaven omzetten." },
+      { area: 'agenda', text: "Bespreekt Claude je dag, dan lichten alle genoemde onderdelen op, ook je taken (eerder alleen lessen en afspraken)." },
+      { area: 'notities', text: "Laat Claude een notitie zien, dan gaat die nu echt open, ook als hij net is aangemaakt." },
+      { area: 'app', text: "Claude en Jarvis spreken je naam nu goed uit." },
+    ],
+  },
+  {
     id: 73,
     date: '2026-12-01',
     title: 'Hypex Live: Focus, Analyse en notities inplannen',

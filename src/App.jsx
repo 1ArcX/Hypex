@@ -617,11 +617,12 @@ export default function App() {
   const liveKey = (raw, itemType) => {
     let s = String(raw || '').trim()
     if (!s) return null
-    let kind = itemType === 'task' ? 'task' : 'event'
     const m = s.match(/^(task|event):(.*)$/)
-    if (m) { kind = m[1]; s = m[2] }
-    if (s.startsWith('feed:')) return `event:external:${s.slice(5)}`
-    return `${kind}:${s}`
+    if (m) s = m[2]
+    if (s.startsWith('feed:')) return [`event:external:${s.slice(5)}`]
+    if (m) return [`${m[1]}:${s}`]
+    if (itemType === 'task' || itemType === 'event') return [`${itemType}:${s}`]
+    return [`task:${s}`, `event:${s}`] // kale id (get_today geeft taken zonder voorvoegsel): beide proberen
   }
   const showLive = async (p) => {
     const view = p.view || 'agenda'
@@ -629,7 +630,7 @@ export default function App() {
     if (view !== 'task') setDetailTask(null) // nieuwe weergave → vorig taakvenster dicht
     if (view === 'agenda') {
       const date = p.date || todayISO()
-      const keys = [...(p.ids || []), ...(p.id ? [p.id] : [])].map(x => liveKey(x, p.item_type)).filter(Boolean)
+      const keys = [...(p.ids || []), ...(p.id ? [p.id] : [])].flatMap(x => liveKey(x, p.item_type) || [])
       useLiveStore.getState().setShow({
         view: 'agenda', date, keys, types: p.type ? [p.type] : [], slot: p.slot || null, proposal: p.proposal || null, scroll_to: p.scroll_to || null,
       })
@@ -640,7 +641,7 @@ export default function App() {
       if (!t) { const { data } = await supabase.from('tasks').select('*').eq('id', p.id).maybeSingle(); t = data }
       if (t) setDetailTask(t)
     } else if (view === 'note' && p.id) {
-      setNoteJump(p.id); handleSetActivePage('notities')
+      setNoteJump({ id: p.id, at: Date.now() }); setSyncTrigger(t => t + 1); handleSetActivePage('notities') // verversen: net door Claude gemaakte notitie staat nog niet in de lijst
       // Regels/checklistpunten oplichten in de editor (NoteEditor)
       if (p.lines?.length) useLiveStore.getState().setFlash('note', p.lines, { id: p.id })
     } else if (view === 'geld' && isAdmin) {
@@ -1195,7 +1196,7 @@ export default function App() {
             )}
 
             {activePage === 'notities' && (
-              <NotitiesPage userId={user.id} syncTrigger={syncTrigger} openNoteId={noteJump} onHome={() => handleSetActivePage('dashboard')} />
+              <NotitiesPage userId={user.id} syncTrigger={syncTrigger} openNoteId={noteJump?.id} openNoteAt={noteJump?.at} onHome={() => handleSetActivePage('dashboard')} />
             )}
 
             {activePage === 'statistieken' && (
@@ -1254,7 +1255,7 @@ export default function App() {
         onNavigate={handleSetActivePage}
         onOpenTask={t => setDetailTask(t)}
         onOpenEvent={ev => { setAgendaJump({ date: new Date(ev.start_time), highlightKey: `event:${ev.id}` }); handleSetActivePage('agenda') }}
-        onOpenNote={n => { setNoteJump(n.id); handleSetActivePage('notities') }}
+        onOpenNote={n => { setNoteJump({ id: n.id, at: Date.now() }); handleSetActivePage('notities') }}
         onNewTask={() => openNewTask()}
       />
       {showAdmin && <AdminPanel onClose={() => setShowAdmin(false)} profiles={profiles} onProfilesChange={fetchProfiles} />}
@@ -1294,7 +1295,7 @@ export default function App() {
           onDelete={(id) => { setDetailTask(null); handleDeleteTask(id) }}
           onClose={() => setDetailTask(null)}
           onStartPomodoro={() => { setPomodoroSeedTask(detailTask); setDetailTask(null); setActivePage('focus') }}
-          onOpenNote={(id) => { setDetailTask(null); setNoteJump(id); handleSetActivePage('notities') }}
+          onOpenNote={(id) => { setDetailTask(null); setNoteJump({ id, at: Date.now() }); handleSetActivePage('notities') }}
           onSaveDescription={async (id, description) => {
             await supabase.from('tasks').update({ description }).eq('id', id)
             fetchTasks()
