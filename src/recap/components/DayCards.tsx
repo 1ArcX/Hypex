@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowRight, CalendarClock, CheckSquare, Clock, GraduationCap, Hourglass, Wallet } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, CalendarClock, CheckSquare, Clock, Dumbbell, GraduationCap, Hourglass, Wallet } from 'lucide-react'
 import { supabase } from '../../supabaseClient'
 import { Card, CardHeader } from './ui'
 import { addDays, fmtDur, fmtShortDate, parseDay, todayISO, DAYS_SHORT } from '../../focus/lib/format'
@@ -155,6 +155,30 @@ export function StudyCard({ details }: { details: DayDetails }) {
             {details.nextExam.title.toLowerCase().startsWith('tentamen') ? ' tentamen' : ''}</span>
         </p>
       )}
+    </Card>
+  )
+}
+
+/** Sport & eten van die dag, gelogd via Atlas (life_logs). Verborgen als er niets is of de tabel nog niet bestaat. */
+export function LifeCard({ userId, day }: { userId: string; day: string }) {
+  const [rows, setRows] = useState<any[] | null>(null)
+  useEffect(() => {
+    let off = false
+    supabase.from('life_logs').select('kind, text, minutes, protein_g').eq('user_id', userId).eq('day', day).order('created_at')
+      .then(({ data, error }) => { if (!off) setRows(error ? [] : data || []) })
+    return () => { off = true }
+  }, [userId, day])
+  if (!rows?.length) return null
+  const sport = rows.filter(r => r.kind === 'sport'), meals = rows.filter(r => r.kind === 'meal')
+  const protein = meals.reduce((a, m) => a + (m.protein_g || 0), 0)
+  return (
+    <Card>
+      <CardHeader icon={Dumbbell} title="Sport & eten" action={protein ? <span className="rc-hint tnum">~{protein} g eiwit</span> : undefined} />
+      <ul className="rc-hourlist">
+        {sport.map((r, i) => <li key={'s' + i}><i style={{ background: 'var(--c-success)' }} />{r.text}{r.minutes ? <b className="tnum">{r.minutes} min</b> : null}</li>)}
+        {meals.map((r, i) => <li key={'m' + i}><i style={{ background: 'var(--accent)' }} />{r.text}{r.protein_g ? <b className="tnum">{r.protein_g} g</b> : null}</li>)}
+      </ul>
+      {!sport.length && <p className="t-meta" style={{ margin: '6px 0 0' }}>Nog niet gesport.</p>}
     </Card>
   )
 }

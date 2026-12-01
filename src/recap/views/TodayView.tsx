@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CheckSquare, Flame, Repeat, Target, Timer, Wallet, PenLine, Sparkles } from 'lucide-react'
 import { useDayDetails } from '../hooks/useDayDetails'
-import { DeadlineList, HoursCard, MoneyCard, PlannedCard, StudyCard } from '../components/DayCards'
+import { DeadlineList, HoursCard, LifeCard, MoneyCard, PlannedCard, StudyCard } from '../components/DayCards'
 import { Card, CardHeader, KpiTile, FilterTabs } from '../components/ui'
 import { routineStats } from '../../utils/recurrence'
 import { addDays, fmtDur, todayISO } from '../../focus/lib/format'
@@ -133,6 +133,7 @@ export default function TodayView({ tasks, activity, userId, isAdmin }: { tasks:
         <PlannedCard details={details} day={target} done={activity.completions.filter(c => c.day === target)} />
         <HoursCard details={details} />
         <StudyCard details={details} />
+        <LifeCard userId={userId} day={target} />
         {isAdmin && <MoneyCard userId={userId} day={target} />}
       </div>
 

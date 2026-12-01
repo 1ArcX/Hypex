@@ -6,7 +6,7 @@ import { useLiveStore, AREA_LABEL, ACTION_LABEL } from './liveStore'
  * Luistert naar het privé Realtime-kanaal `hypex-live:<userId>` waar de Hypex-connector (Claude) naartoe zendt
  * (netlify/functions/geld-mcp/live.js). Altijd actief na inloggen, zodat wijzigingen van Claude meteen zichtbaar
  * zijn; rondspringen (onShow) alleen in Live-modus.
- * handlers: { refresh(area), onShow(show), onChangeShow(change) }
+ * handlers: { refresh(area), onShow(show), onChangeShow(change), onTimer(cmd) }
  */
 export function useHypexLive(userId, handlers) {
   const ref = useRef(handlers)
@@ -34,6 +34,11 @@ export function useHypexLive(userId, handlers) {
       } else if (p.kind === 'topic') {
         s.setTopic(p)
         if (p.log) s.addLog(p.log)
+        if (p.say || p.heard) s.addSub(p.say, p.heard)
+      } else if (p.kind === 'timer') {
+        // Focus via Atlas (start_focus/stop_focus): altijd uitvoeren, ook buiten Live-modus
+        s.setTimerCmd(p)
+        if (p.action === 'start') ref.current?.onTimer?.(p)
       } else if (p.kind === 'jarvis') {
         s.setJarvis({
           ...(p.phase !== undefined ? { phase: p.phase } : {}),

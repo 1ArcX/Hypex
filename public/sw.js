@@ -47,12 +47,9 @@ self.addEventListener('notificationclick', e => {
   const target = e.notification.data?.url || '/'
   e.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-      // Prefer the window already at the target URL
-      const match = list.find(c => c.url.endsWith(target))
-      if (match && 'focus' in match) return match.focus()
-      // Otherwise focus any open window (SPA — it will navigate itself)
+      // Open venster: focussen en de app laten navigeren (?page=… → App.jsx luistert naar 'hypex-navigate')
       const any = list.find(c => 'focus' in c)
-      if (any) return any.focus()
+      if (any) { any.postMessage({ type: 'hypex-navigate', url: target }); return any.focus() }
       return clients.openWindow(target)
     })
   )

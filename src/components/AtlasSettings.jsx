@@ -17,9 +17,13 @@ export default function AtlasSettings({ onClose }) {
   const [draft, setDraft] = useState({ text: '', area: 'leven' })
   const [fact, setFact] = useState('')
 
+  const [rhythm, setRhythm] = useState(null) // atlas_settings (ochtendbriefing/avondafsluiting)
+
   const load = async () => {
     const { data: { user } } = await supabase.auth.getUser()
     setUid(user?.id || null)
+    const r = await supabase.from('atlas_settings').select('briefing_on, briefing_time, evening_on, evening_time').maybeSingle()
+    setRhythm(r.error ? false : (r.data || { briefing_on: true, briefing_time: '07:30', evening_on: true, evening_time: '21:00' }))
     const { data, error } = await supabase.from('atlas_memory').select('id, kind, area, text, pinned, created_at').order('created_at')
     if (error) { setMissing(true); return }
     setRows(data || [])
@@ -34,6 +38,17 @@ export default function AtlasSettings({ onClose }) {
   }
   const update = async (id, patch) => { await supabase.from('atlas_memory').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id); load() }
   const remove = async (id) => { await supabase.from('atlas_memory').delete().eq('id', id); load() }
+  const saveRhythm = async (patch) => {
+    const next = { ...rhythm, ...patch }
+    setRhythm(next)
+    const now = new Date().toTimeString().slice(0, 5)
+    const extra = {}
+    // Nieuwe tijd die vandaag nog komt → vandaag alsnog sturen
+    if (patch.briefing_time && patch.briefing_time >= now) extra.last_briefing = null
+    if (patch.evening_time && patch.evening_time >= now) extra.last_evening = null
+    const { error } = await supabase.from('atlas_settings').upsert({ user_id: uid, ...next, ...extra, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+    if (error) window.alert(`Opslaan lukte niet: ${error.message}`)
+  }
 
   const goals = rows.filter(r => r.kind === 'goal')
   const facts = rows.filter(r => r.kind === 'fact' || r.kind === 'pattern').sort((a, b) => b.pinned - a.pinned)
@@ -91,6 +106,22 @@ export default function AtlasSettings({ onClose }) {
               <input value={fact} onChange={e => setFact(e.target.value)} placeholder="Iets wat Atlas moet weten…" style={input} />
               <button type="submit" style={{ ...btn, color: 'var(--accent)' }} aria-label="Toevoegen"><Plus size={14} /></button>
             </form>
+
+            <p style={label}>Dagritme · pushmeldingen</p>
+            {rhythm === false ? (
+              <p style={{ fontSize: 12, color: 'var(--c-warning)', margin: 0 }}>Draai eerst de migratie <code>add_atlas_rhythm.sql</code> in Supabase.</p>
+            ) : rhythm && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {[['briefing', 'Ochtendbriefing', 'Agenda, taken, waar je op moet letten en een motiverende zin'], ['evening', 'Avondafsluiting', 'Herinnering voor je dagrecap (alleen als die nog open is)']].map(([k, title, sub]) => (
+                  <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--c-text)' }}>
+                    <input type="checkbox" checked={!!rhythm[`${k}_on`]} onChange={e => saveRhythm({ [`${k}_on`]: e.target.checked })} />
+                    <span style={{ flex: 1 }}>{title}<span style={{ display: 'block', fontSize: 11, color: 'var(--c-text-3)' }}>{sub}</span></span>
+                    <input type="time" value={String(rhythm[`${k}_time`] || '').slice(0, 5)} disabled={!rhythm[`${k}_on`]} aria-label={`Tijd ${title}`}
+                      onChange={e => e.target.value && saveRhythm({ [`${k}_time`]: e.target.value })} style={{ ...input, flex: '0 0 96px' }} />
+                  </label>
+                ))}
+              </div>
+            )}
 
             {last && (
               <>
