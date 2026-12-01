@@ -30,8 +30,8 @@ function catalogLine(tool) {
   return `${tool.name}(${args}) – ${firstSentence(tool.description)}`
 }
 
-const LANG = 'Praat ALTIJD Nederlands met Fachri (nooit Engels), kort en natuurlijk.'
-const SHOW_RULE = 'Fachri kijkt mee op zijn scherm (Hypex Live): roep bij ELKE vraag over agenda, dag, week, taken, notities, studie of geld hypex_show aan, in dezelfde beurt als je antwoord, zodat zijn dashboard naar het juiste scherm springt en de items oplicht.'
+const LANG = 'Praat ALTIJD Nederlands met Fachri (nooit Engels), kort en natuurlijk. Uitspraak: Fachri = "FAG-ri" (de ch als de Nederlandse g/ch in "lachen", niet als k of sj).'
+const SHOW_RULE = 'Fachri kijkt mee op zijn scherm (Hypex Live): roep bij ELKE vraag over agenda, dag, week, taken, notities, studie of geld hypex_show aan, in dezelfde beurt als je antwoord, zodat zijn dashboard naar het juiste scherm springt en de items oplicht. Bespreek je meerdere items (bv. zijn hele dag), zet dan de ids van ALLE items die je noemt in ids (lessen/werk, taken en routines), niet alleen de eerste.'
 
 const VOICE_INSTRUCTIONS = `${LANG} Hypex (Fachri's app) via spraak: geen opsommingen of markdown.
 ${SHOW_RULE} Agenda: view "agenda" + date (YYYY-MM-DD) + ids van de besproken items (of type, bv. "Werk"); taken: view "taken" of id; notitie: view "note" + id; geld: view "geld" (+ section/tab). Zet kernpunten in points.

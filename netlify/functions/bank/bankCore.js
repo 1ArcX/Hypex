@@ -44,6 +44,16 @@ function normalizeCounterparty(s) {
     .replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ')
 }
 
+/** Geleerde/ingestelde regel voor een tegenpartij-sleutel: exact, anders de langste regel waarmee de
+ *  sleutel begint ("plus" geldt voor "plus arnhem" en "plus utrecht"). */
+function ruleFor(rules, key) {
+  if (!rules || !key) return null
+  if (rules[key]) return rules[key]
+  let best = null
+  for (const k of Object.keys(rules)) if (key.startsWith(k + ' ') && (!best || k.length > best.length)) best = k
+  return best ? rules[best] : null
+}
+
 /**
  * Voorstel voor een banktransactie.
  * tx: { amount, counterparty, counterparty_iban, description, account_kind }
@@ -61,7 +71,7 @@ function suggest(tx, ctx) {
   if (isRepayment(tx)) return { kind: 'terugbetaling', category: ctx.repaymentCategory?.(tx) || 'eten' }
   const key = normalizeCounterparty(tx.counterparty)
   const text = `${tx.counterparty || ''} ${tx.description || ''}`.toLowerCase()
-  const learned = key && ctx.rules ? ctx.rules[key] : null
+  const learned = ruleFor(ctx.rules, key)
   if (tx.amount > 0) {
     return { kind: 'inkomen', category: learned || (/salaris|loon|salary|wage/.test(text) ? 'salaris' : 'overig') }
   }
@@ -257,4 +267,4 @@ async function unlinkExpense(db, userId, expenseId) {
   return out
 }
 
-module.exports = { paidDate, suggest, toExpense, processTransaction, unlinkExpense, atmCounterparty, normalizeCounterparty, matchesAccount, manualBalance, rebaseManual, pendingCounterpart, carryOverPatch, expenseKind, isSavingsTransfer, isRepayment }
+module.exports = { paidDate, suggest, ruleFor, toExpense, processTransaction, unlinkExpense, atmCounterparty, normalizeCounterparty, matchesAccount, manualBalance, rebaseManual, pendingCounterpart, carryOverPatch, expenseKind, isSavingsTransfer, isRepayment }
