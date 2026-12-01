@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 80,
+    date: '2026-12-01',
+    title: 'Atlas: echte ondertitels',
+    items: [
+      { area: 'app', text: "De ondertitels in de Atlas Island tonen nu Claude's volledige antwoord in plaats van een samenvatting. De woorden verschijnen ongeveer in zijn spreektempo; klik op het eilandje voor de hele tekst." },
+    ],
+  },
+  {
     id: 79,
     date: '2026-12-01',
     title: 'Atlas-ondertitels blijven staan zolang hij praat',
