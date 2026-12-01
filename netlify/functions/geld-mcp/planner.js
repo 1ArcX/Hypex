@@ -534,7 +534,7 @@ const TOOLS = [
       max_gap: num('Lessen op dezelfde dag met een gat tot zoveel minuten zijn één blok (standaard 120): reistijd heen alleen vóór de eerste, terug alleen na de laatste'),
       remove: bool('Regel verwijderen') }) },
   { name: 'create_task', description: 'Nieuwe taak. Vraag eerst bevestiging (titel, dag, tijd/dagdeel). Geef een type mee (zie list_types, bv. Sport); zonder type kiest de server er een op basis van de titel (type_chosen_automatically). Geeft het volledige item terug.', inputSchema: S(taskProps, ['title']) },
-  { name: 'update_task', description: 'Taak aanpassen of verplaatsen (alleen meegegeven velden; null wist een veld). Vraag eerst bevestiging.', inputSchema: S({ id: str('Taak-id'), ...taskProps }, ['id']) },
+  { name: 'update_task', description: 'Taak aanpassen of verplaatsen (alleen meegegeven velden; null wist een veld). Verplaatsen of inplannen: kijk eerst of er ruimte is (find_free_time of get_today voor die dag), verander alleen wat Fachri noemt (noemt hij geen dag of tijd, stel dan een moment voor dat past en vraag of het goed is), en zeg pas dat het gelukt is als de tool geslaagd is. Vraag eerst bevestiging.', inputSchema: S({ id: str('Taak-id'), ...taskProps }, ['id']) },
   { name: 'complete_task', description: 'Taak afvinken (herhalende taak schuift door naar de volgende keer, streak telt mee) of met undo=true weer open zetten. Vraag eerst bevestiging.',
     inputSchema: S({ id: str('Taak-id'), undo: bool('Afvinken ongedaan maken') }, ['id']) },
   { name: 'delete_task', description: 'Taak definitief verwijderen. Vraag eerst bevestiging.', inputSchema: S({ id: str('Taak-id') }, ['id']), annotations: DEL },
