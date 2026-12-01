@@ -85,12 +85,13 @@ const TOOLS = [
       + 'section = zichtbare kaarttitel(s) om op te lichten, bv. dashboard: Vandaag, Volgende, Geld, Werkuren, Deadlines, Nog in te plannen, Komende dagen; '
       + 'recap: De dag in uren, Gepland tegenover gedaan, Studeren, Doelen voor vandaag; geld: Nog over deze maand, Vandaag, Deze week, Inkomsten, Prognose, Spaarstreak, Rekeningen. '
       + 'tab = tab om aan te klikken, bv. geld: Enveloppen, Jaar, Home; recap: Vandaag, Week, Geschiedenis. '
-      + 'Geld: category opent een envelop, date (+ to voor een periode, + ids) opent de uitgaven van die dag/periode met die uitgaven opgelicht. Taken: view taken + ids. Notitie: view note + id + lines.',
+      + 'Geld: category opent een envelop, date (+ to voor een periode, + ids) opent de uitgaven van die dag/periode met die uitgaven opgelicht. Werkuren: view dashboard + work week|month. Taken: view taken + ids. Notitie: view note + id + lines.',
     inputSchema: {
       type: 'object',
       properties: {
         view: { type: 'string', enum: ['agenda', 'task', 'note', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'] },
         date: { type: 'string', description: 'YYYY-MM-DD (agenda: dag/week; geld: dag of begin van een periode)' },
+        work: { type: 'string', enum: ['week', 'month'], description: 'dashboard: werkuren-kaart op week of maand (periode) zetten en oplichten (+ date = welke week/maand)' },
         to: { type: 'string', description: 'geld: einde van de periode (YYYY-MM-DD), bv. vorige week = date maandag + to zondag' },
         ids: { type: 'array', items: { type: 'string' }, description: 'Items oplichten. agenda: feed:<id>, event:<id> of task:<id>; taken: task:<id> (takenlijst); geld: uitgave-ids' },
         type: { type: 'string', description: 'agenda: alle items van dit type in beeld oplichten (Werk, School, Sport…)' },
@@ -143,6 +144,7 @@ async function callTool(uid, name, args = {}) {
       slot: args.slot || undefined, proposal: args.proposal?.title ? { title: String(args.proposal.title), type: args.proposal.type || undefined } : undefined,
       scroll_to: isHm(args.scroll_to) ? args.scroll_to : undefined, section, tab: args.tab || undefined, folder: args.folder || undefined,
       category: args.category ? String(args.category) : undefined, to: args.to || undefined,
+      work: ['week', 'month'].includes(args.work) ? args.work : undefined,
       lines: Array.isArray(args.lines) ? args.lines.map(String).slice(0, 12) : undefined,
     } : null
     return { ok: await broadcast(uid, [show, topicOf(args)]) }

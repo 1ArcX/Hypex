@@ -70,6 +70,8 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
     if (!liveShow || liveShow.view !== 'geld' || Date.now() - liveShow.at > 8000) return
     const norm = (x: string) => String(x || '').toLowerCase().replace(/&/g, 'en').replace(/[^a-z0-9]+/g, ' ').trim()
     const tab = norm(liveShow.tab)
+    // Zonder datum gaat het over nu: terug naar de huidige maand (na een eerdere sprong naar bv. november)
+    if (!liveShow.date) { const n = new Date(); setMonth(n.getFullYear(), n.getMonth()) }
     if (tab) setActiveTab(tab.startsWith('envelop') ? 'enveloppen' : tab.startsWith('jaar') ? 'jaar' : 'home')
     if (liveShow.category) {
       const want = norm(liveShow.category)

@@ -652,6 +652,11 @@ export default function App() {
       return
     } else if (['dashboard', 'taken', 'focus', 'recap', 'notities'].includes(view)) {
       if (view === 'notities' && p.folder) useLiveStore.getState().setShow({ view: 'notities', folder: p.folder })
+      // Werkuren week/maand: WorkHoursCard zet zelf de weergave; kaart oplichten
+      if (view === 'dashboard' && p.work) {
+        useLiveStore.getState().setShow({ view: 'dashboard', work: p.work, date: p.date || null })
+        if (!p.section?.length) p = { ...p, section: ['Werkuren'] }
+      }
       if (view === 'taken') {
         const ids = [...(p.ids || []), ...(p.id ? [p.id] : [])].map(x => String(x).replace(/^task:/, ''))
         if (ids.length) useLiveStore.getState().setFlash('taken', ids)
