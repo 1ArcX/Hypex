@@ -1,0 +1,1294 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Atlas Halo Island — Liquid Glass (Claude MCP Connector)</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    background: var(--background, #141312);
+    color: var(--foreground, #f3f1ea);
+    min-height: 100vh;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── Outer Control Workbench (host-theme aware) ─────────────────────── */
+  .studio {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 20px 22px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .studio-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border, rgba(255,250,240,0.09));
+  }
+
+  .studio-kicker {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted-foreground, #9d9990);
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .studio-title {
+    font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--foreground, #f3f1ea);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .studio-badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(217, 119, 87, 0.35);
+    background: rgba(217, 119, 87, 0.10);
+    color: var(--foreground, #f3f1ea);
+  }
+
+  .btn-play {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 15px;
+    border-radius: 999px;
+    border: 1px solid rgba(217, 119, 87, 0.5);
+    background: rgba(217, 119, 87, 0.16);
+    color: var(--foreground, #f3f1ea);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.2s ease;
+  }
+  .btn-play:hover { background: rgba(217, 119, 87, 0.26); transform: translateY(-1px); }
+  .btn-play.is-running {
+    background: rgba(217, 119, 87, 0.32);
+    box-shadow: 0 0 18px rgba(217, 119, 87, 0.28);
+  }
+
+  /* ── Controls Bar ───────────────────────────────────────────────────── */
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 10px;
+  }
+
+  .ctrl-card {
+    background: var(--card, rgba(255,250,240,0.03));
+    border: 1px solid var(--border, rgba(255,250,240,0.09));
+    border-radius: 14px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ctrl-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted-foreground, #9d9990);
+  }
+
+  .seg-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .seg-btn {
+    flex: 1 1 auto;
+    border: 1px solid var(--border, rgba(255,250,240,0.09));
+    background: transparent;
+    color: var(--muted-foreground, #b8b3a8);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    white-space: nowrap;
+    text-align: center;
+  }
+  .seg-btn:hover { color: var(--foreground, #f3f1ea); border-color: rgba(255,250,240,0.22); }
+  .seg-btn.is-active {
+    background: var(--foreground, #f3f1ea);
+    color: var(--background, #181715);
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  /* ── Stage Container (Scoped Hypex v3 World — Locked Liquid Glass + Terracotta + Normal Halo) ── */
+  .stage-outer {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+
+  .hx-stage {
+    --hx-bg: #1b1a18;
+    --hx-panel: #232220;
+    --hx-surface: #2a2927;
+    --hx-border: rgba(255, 250, 240, 0.08);
+    --hx-text: #f3f1ea;
+    --hx-text-2: #bebbb2;
+    --hx-text-3: #8c897f;
+    --atlas-rgb: 217, 119, 87;
+    --atlas-hex: #D97757;
+    --halo-strength: 0.85;
+    --island-spring: cubic-bezier(0.32, 1.16, 0.44, 1);
+
+    position: relative;
+    width: 100%;
+    height: 660px;
+    background: var(--hx-bg);
+    color: var(--hx-text);
+    border-radius: 22px;
+    border: 1px solid rgba(255, 250, 240, 0.11);
+    overflow: hidden;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+    transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.35s ease;
+    user-select: none;
+  }
+
+  .hx-stage.vp-mobile {
+    width: 402px;
+    height: 750px;
+    border-radius: 46px;
+    border: 6px solid #2b2926;
+    box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255,250,240,0.08);
+  }
+
+  /* ── AMBIENT HALO (Normaal = 0.85) ──────────────────────────────────── */
+  .atlas-halo {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 35;
+    opacity: 0;
+    transition: opacity 0.65s ease;
+  }
+
+  .atlas-halo-edge {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+      inset 0 0 0 1px rgba(var(--atlas-rgb), calc(0.22 * var(--halo-strength))),
+      inset 0 14px 48px -12px rgba(var(--atlas-rgb), calc(0.42 * var(--halo-strength))),
+      inset 0 0 90px -28px rgba(var(--atlas-rgb), calc(0.28 * var(--halo-strength)));
+  }
+
+  .atlas-halo-aurora {
+    position: absolute;
+    top: -54px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 540px;
+    height: 150px;
+    border-radius: 50%;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(var(--atlas-rgb), calc(0.36 * var(--halo-strength))) 0%,
+      rgba(var(--atlas-rgb), calc(0.14 * var(--halo-strength))) 46%,
+      transparent 74%
+    );
+    filter: blur(18px);
+    transition: width 0.5s var(--island-spring), opacity 0.5s ease;
+  }
+
+  .atlas-halo-scan {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 68%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(var(--atlas-rgb), 0.95), transparent);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+
+  .hx-stage[data-state="standby"] .atlas-halo { opacity: 0.10; }
+  .hx-stage[data-state="action"] .atlas-halo { opacity: 1; }
+  .hx-stage[data-state="action"] .atlas-halo-scan {
+    opacity: 0.85;
+    animation: scanSweep 1.6s ease-in-out infinite;
+  }
+  .hx-stage[data-state="speaking"] .atlas-halo { opacity: 1; }
+  .hx-stage[data-state="speaking"] .atlas-halo-aurora {
+    width: 640px;
+    animation: haloBreathe 2.4s ease-in-out infinite;
+  }
+  .hx-stage[data-state="topic"] .atlas-halo { opacity: 0.9; }
+  .hx-stage[data-state="topic"] .atlas-halo-aurora { width: 600px; }
+
+  @keyframes haloBreathe {
+    0%, 100% { transform: translateX(-50%) scale(0.96); opacity: 0.78; }
+    50% { transform: translateX(-50%) scale(1.07); opacity: 1; }
+  }
+  @keyframes scanSweep {
+    0% { transform: translateX(-85%) scaleX(0.5); opacity: 0.25; }
+    50% { transform: translateX(-50%) scaleX(1.05); opacity: 1; }
+    100% { transform: translateX(-15%) scaleX(0.5); opacity: 0.25; }
+  }
+
+  /* ── HYPEX v3 MOCKUP APP SHELL ──────────────────────────────────────── */
+  .hx-app {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: row;
+  }
+  .hx-stage.vp-topbar .hx-app,
+  .hx-stage.vp-mobile .hx-app { flex-direction: column; }
+
+  .hx-sidebar {
+    width: 204px;
+    flex-shrink: 0;
+    background: #171614;
+    border-right: 1px solid var(--hx-border);
+    padding: 18px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .hx-stage.vp-topbar .hx-sidebar,
+  .hx-stage.vp-mobile .hx-sidebar { display: none; }
+
+  .hx-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 2px 8px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: -0.02em;
+  }
+  .hx-brand-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: linear-gradient(135deg, #D97757, #8b4730);
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .hx-nav { display: flex; flex-direction: column; gap: 3px; }
+  .hx-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    color: var(--hx-text-2);
+  }
+  .hx-nav-item.is-active {
+    background: rgba(255, 250, 240, 0.07);
+    color: var(--hx-text);
+    font-weight: 600;
+  }
+  .hx-nav-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.45;
+  }
+  .hx-nav-item.is-active .hx-nav-dot { background: var(--atlas-hex); opacity: 1; }
+
+  .hx-sidebar-foot {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--hx-border);
+  }
+  .hx-atlas-trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(var(--atlas-rgb), 0.11);
+    border: 1px solid rgba(var(--atlas-rgb), 0.28);
+    color: var(--hx-text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .hx-kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 9.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,250,240,0.14);
+    color: var(--hx-text-2);
+  }
+
+  .hx-topbar {
+    display: none;
+    height: 48px;
+    background: #171614;
+    border-bottom: 1px solid var(--hx-border);
+    padding: 0 18px;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .hx-stage.vp-topbar .hx-topbar { display: flex; }
+  .hx-topbar-links { display: flex; gap: 16px; font-size: 12px; color: var(--hx-text-2); }
+  .hx-topbar-links span.is-active { color: var(--hx-text); font-weight: 600; }
+
+  .hx-mobile-bar {
+    display: none;
+    height: 44px;
+    padding: 12px 24px 0;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .hx-stage.vp-mobile .hx-mobile-bar { display: flex; }
+
+  .hx-main {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 64px 24px 20px;
+    gap: 14px;
+    overflow: hidden;
+  }
+  .hx-stage.vp-topbar .hx-main { padding-top: 66px; }
+  .hx-stage.vp-mobile .hx-main { padding: 48px 14px 72px; }
+
+  .hx-page-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .hx-page-title {
+    font-family: "Source Serif 4", Georgia, serif;
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .hx-page-meta { font-size: 12px; color: var(--hx-text-3); display: flex; align-items: center; gap: 8px; }
+  .hx-week-pill {
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--hx-panel);
+    border: 1px solid var(--hx-border);
+    color: var(--hx-text-2);
+    font-size: 11px;
+  }
+
+  /* Agenda Grid */
+  .hx-cal {
+    flex: 1;
+    background: var(--hx-panel);
+    border: 1px solid var(--hx-border);
+    border-radius: 16px;
+    display: grid;
+    grid-template-columns: 46px repeat(5, 1fr);
+    overflow: hidden;
+  }
+  .hx-stage.vp-mobile .hx-cal { grid-template-columns: 38px repeat(3, 1fr); }
+  .hx-stage.vp-mobile .hx-col-hide-sm { display: none; }
+
+  .hx-cal-hours {
+    border-right: 1px solid var(--hx-border);
+    padding: 34px 8px 18px 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    color: var(--hx-text-3);
+    text-align: right;
+  }
+  .hx-cal-col { border-right: 1px solid var(--hx-border); display: flex; flex-direction: column; }
+  .hx-cal-col:last-child { border-right: none; }
+  .hx-cal-day {
+    height: 34px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--hx-border);
+    font-size: 11.5px;
+    color: var(--hx-text-2);
+    background: rgba(255,250,240,0.015);
+  }
+  .hx-cal-day strong { color: var(--hx-text); font-weight: 600; }
+  .hx-cal-day.is-today strong { color: var(--atlas-hex); }
+
+  .hx-cal-body {
+    flex: 1;
+    position: relative;
+    background-image: linear-gradient(to bottom, rgba(255,250,240,0.035) 1px, transparent 1px);
+    background-size: 100% 48px;
+  }
+  .hx-ev {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    border-radius: 9px;
+    padding: 7px 8px;
+    font-size: 11px;
+    border: 1px solid rgba(255,250,240,0.08);
+    background: #2c2a27;
+    transition: transform 0.35s var(--island-spring), box-shadow 0.35s ease, border-color 0.35s ease, opacity 0.35s ease;
+  }
+  .hx-ev-t { font-weight: 600; line-height: 1.25; }
+  .hx-ev-s { font-size: 10px; color: var(--hx-text-3); margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .hx-ev.is-school { background: rgba(114, 152, 196, 0.12); border-color: rgba(114, 152, 196, 0.24); }
+  .hx-ev.is-work { background: rgba(232, 168, 73, 0.11); border-color: rgba(232, 168, 73, 0.24); }
+  .hx-ev.is-gym { background: rgba(107, 158, 120, 0.12); border-color: rgba(107, 158, 120, 0.24); }
+
+  .hx-stage.is-highlighting .hx-ev:not(.is-work) { opacity: 0.42; }
+  .hx-stage.is-highlighting .hx-ev.is-work {
+    border-color: rgba(var(--atlas-rgb), 0.92);
+    background: rgba(var(--atlas-rgb), 0.22);
+    box-shadow: 0 0 0 1px rgba(var(--atlas-rgb), 0.45), 0 8px 24px rgba(var(--atlas-rgb), 0.28);
+    transform: scale(1.025);
+    z-index: 4;
+  }
+  .hx-stage.is-highlighting .hx-ev.is-work .hx-ev-s { color: rgba(255, 245, 232, 0.85); }
+
+  .hx-mobile-nav {
+    display: none;
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 60px;
+    background: rgba(23, 22, 20, 0.94);
+    border-top: 1px solid var(--hx-border);
+    justify-content: space-around;
+    align-items: center;
+    font-size: 10.5px;
+    color: var(--hx-text-3);
+    padding-bottom: 6px;
+  }
+  .hx-stage.vp-mobile .hx-mobile-nav { display: flex; }
+  .hx-mobile-nav span.is-active { color: var(--atlas-hex); font-weight: 600; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     LIQUID GLASS ATLAS HALO ISLAND (CLAUDE MCP CONNECTOR EDITION)
+     ═══════════════════════════════════════════════════════════════════════ */
+  .atlas-anchor {
+    position: absolute;
+    top: 12px;
+    left: calc(50% + 102px);
+    transform: translateX(-50%);
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    transition: left 0.35s ease, top 0.35s ease;
+    max-width: calc(100% - 28px);
+  }
+  .hx-stage.vp-topbar .atlas-anchor { left: 50%; top: 56px; }
+  .hx-stage.vp-mobile .atlas-anchor { left: 50%; top: 10px; }
+
+  .atlas-island {
+    position: relative;
+    background: rgba(20, 19, 17, 0.88);
+    backdrop-filter: blur(26px) saturate(140%);
+    -webkit-backdrop-filter: blur(26px) saturate(140%);
+    border: 1px solid rgba(255, 250, 240, 0.13);
+    border-radius: 999px;
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.52),
+      0 0 0 1px rgba(var(--atlas-rgb), 0.10),
+      inset 0 1px 0 rgba(255, 250, 240, 0.09);
+    color: var(--hx-text);
+    overflow: hidden;
+    transition:
+      width 0.46s var(--island-spring),
+      border-radius 0.42s var(--island-spring),
+      box-shadow 0.4s ease,
+      border-color 0.35s ease;
+  }
+
+  .hx-stage:not([data-state="standby"]) .atlas-island {
+    border-color: rgba(var(--atlas-rgb), 0.42);
+    box-shadow:
+      0 18px 46px rgba(0, 0, 0, 0.62),
+      0 0 28px -4px rgba(var(--atlas-rgb), 0.34),
+      inset 0 1px 0 rgba(255, 250, 240, 0.14);
+  }
+
+  /* Slimmer, cleaner widths without call/spend buttons */
+  .atlas-island[data-size="pill"] { width: 178px; border-radius: 999px; }
+  .hx-stage:not([data-state="standby"]) .atlas-island[data-size="pill"] { width: 316px; }
+  .hx-stage.vp-mobile .atlas-island[data-size="pill"] { width: 162px; }
+  .hx-stage.vp-mobile:not([data-state="standby"]) .atlas-island[data-size="pill"] { width: 298px; }
+
+  .atlas-island[data-size="whisper"] { width: 326px; border-radius: 999px; }
+  .hx-stage.vp-mobile .atlas-island[data-size="whisper"] { width: 310px; }
+
+  .atlas-island[data-size="expanded"] { width: 440px; border-radius: 26px; }
+  .hx-stage.vp-mobile .atlas-island[data-size="expanded"] { width: 360px; border-radius: 24px; }
+
+  .island-bar {
+    height: 40px;
+    padding: 0 9px 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+  }
+
+  .atlas-core-wrap { width: 26px; height: 26px; flex-shrink: 0; display: grid; place-items: center; }
+  .atlas-core-canvas { width: 26px; height: 26px; display: block; }
+
+  .island-meta { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+  .island-name { font-size: 12.5px; font-weight: 600; letter-spacing: 0.015em; }
+  .island-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #5FBF8F;
+    box-shadow: 0 0 6px rgba(95, 191, 143, 0.7);
+    flex-shrink: 0;
+  }
+  .hx-stage:not([data-state="standby"]) .island-dot {
+    background: var(--atlas-hex);
+    box-shadow: 0 0 8px rgba(var(--atlas-rgb), 0.85);
+  }
+  .island-status {
+    font-size: 11.5px;
+    color: var(--hx-text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hx-stage:not([data-state="standby"]) .island-status { color: rgba(255, 245, 232, 0.9); }
+
+  /* Subtle activity pulse bars (only active when Claude pushes an update) */
+  .wave-bars {
+    display: flex;
+    align-items: center;
+    gap: 2.5px;
+    height: 16px;
+    padding: 0 3px;
+    opacity: 0;
+    width: 0;
+    overflow: hidden;
+    transition: opacity 0.28s ease, width 0.3s ease;
+  }
+  .hx-stage:not([data-state="standby"]) .wave-bars { opacity: 1; width: 26px; }
+  .wave-bar {
+    width: 2.5px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--atlas-hex);
+    transition: height 0.12s ease;
+  }
+
+  .i-icon-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 250, 240, 0.10);
+    background: rgba(255, 250, 240, 0.05);
+    color: var(--hx-text-2);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.16s ease;
+  }
+  .i-icon-btn:hover { color: var(--hx-text); background: rgba(255, 250, 240, 0.12); }
+
+  /* Expanded Drawer */
+  .island-drawer-wrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 0.42s var(--island-spring), opacity 0.26s ease;
+  }
+  .atlas-island[data-size="expanded"] .island-drawer-wrap {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .island-drawer-inner { overflow: hidden; }
+
+  .island-body {
+    padding: 4px 16px 15px;
+    border-top: 1px solid rgba(255, 250, 240, 0.07);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .island-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+  }
+  .connector-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255, 250, 240, 0.05);
+    border: 1px solid rgba(255, 250, 240, 0.08);
+    color: var(--hx-text-2);
+  }
+  .connector-dot { width: 5px; height: 5px; border-radius: 50%; background: #5FBF8F; }
+
+  /* Topic + Points Card (from Claude MCP) */
+  .topic-card {
+    background: rgba(var(--atlas-rgb), 0.08);
+    border: 1px solid rgba(var(--atlas-rgb), 0.24);
+    border-radius: 14px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .topic-kicker {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--atlas-hex);
+  }
+  .topic-title {
+    font-family: "Source Serif 4", Georgia, serif;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--hx-text);
+  }
+  .topic-points {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--hx-text-2);
+  }
+  .topic-points li {
+    position: relative;
+    padding-left: 13px;
+  }
+  .topic-points li::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 7px;
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 50%;
+    background: var(--atlas-hex);
+  }
+
+  /* Subtitles (subs) */
+  .subs-block { display: flex; flex-direction: column; gap: 5px; }
+  .island-heard { font-size: 11.5px; color: var(--hx-text-3); font-style: italic; }
+  .island-reply {
+    font-family: "Source Serif 4", Georgia, serif;
+    font-size: 15px;
+    line-height: 1.42;
+    color: var(--hx-text);
+  }
+  .subs-prev {
+    margin-top: 4px;
+    padding-top: 7px;
+    border-top: 1px dashed rgba(255,250,240,0.08);
+    font-size: 11.5px;
+    color: var(--hx-text-3);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  /* Action Log */
+  .log-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,250,240,0.07);
+    font-size: 11.5px;
+    color: var(--hx-text-2);
+  }
+  .log-list li { display: flex; gap: 9px; align-items: baseline; }
+  .log-time {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    color: var(--atlas-hex);
+    opacity: 0.9;
+    flex-shrink: 0;
+  }
+
+  /* Empty Standby state inside Expanded */
+  .standby-note {
+    font-size: 12.5px;
+    color: var(--hx-text-2);
+    line-height: 1.5;
+    padding: 4px 0 2px;
+  }
+
+  /* Whisper Strip beneath Top Pill */
+  .whisper-strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+    pointer-events: none;
+    transition: opacity 0.34s ease, transform 0.38s var(--island-spring);
+  }
+  .hx-stage[data-mode="whisper"]:not([data-state="standby"]) .whisper-strip {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+
+  .whisper-bubble {
+    background: rgba(22, 21, 19, 0.84);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 250, 240, 0.10);
+    border-radius: 16px;
+    padding: 9px 16px;
+    max-width: 470px;
+    text-align: center;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+  }
+  .hx-stage.vp-mobile .whisper-bubble { max-width: 344px; }
+  .whisper-heard {
+    font-size: 11px;
+    color: var(--hx-text-3);
+    font-style: italic;
+    margin-bottom: 2px;
+  }
+  .whisper-text {
+    font-family: "Source Serif 4", Georgia, serif;
+    font-size: 14.5px;
+    color: var(--hx-text);
+    line-height: 1.38;
+  }
+  .whisper-pills { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .whisper-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(22, 21, 19, 0.86);
+    border: 1px solid rgba(var(--atlas-rgb), 0.36);
+    color: rgba(255, 240, 228, 0.92);
+    backdrop-filter: blur(12px);
+  }
+</style>
+</head>
+<body>
+<div class="studio">
+
+  <header class="studio-header">
+    <div>
+      <div class="studio-kicker">Definitieve richting · Claude MCP Connector</div>
+      <h1 class="studio-title">
+        Atlas Halo Island
+        <span class="studio-badge">Liquid Glass · #D97757 · Halo Normaal</span>
+      </h1>
+    </div>
+    <button type="button" class="btn-play" id="btnScenario">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+      <span id="scenarioLabel">Simuleer Claude-actie (10s)</span>
+    </button>
+  </header>
+
+  <section class="controls-grid">
+    <div class="ctrl-card">
+      <div class="ctrl-label">1 · Uitklap-niveau (of klik op Island)</div>
+      <div class="seg-row" data-group="mode">
+        <button class="seg-btn" data-val="pill">Compact Pill</button>
+        <button class="seg-btn is-active" data-val="whisper">Whisper Subtitles</button>
+        <button class="seg-btn" data-val="expanded">Uitgeklapt</button>
+      </div>
+    </div>
+
+    <div class="ctrl-card">
+      <div class="ctrl-label">2 · Claude Connector Status</div>
+      <div class="seg-row" data-group="state">
+        <button class="seg-btn" data-val="standby">Stand-by</button>
+        <button class="seg-btn" data-val="action">Voert uit (MCP)</button>
+        <button class="seg-btn is-active" data-val="speaking">Antwoord (Subs)</button>
+        <button class="seg-btn" data-val="topic">Onderwerp &amp; Punten</button>
+      </div>
+    </div>
+
+    <div class="ctrl-card">
+      <div class="ctrl-label">3 · Scherm &amp; Navigatie</div>
+      <div class="seg-row" data-group="viewport">
+        <button class="seg-btn is-active" data-val="sidebar">Desktop · Zijbalk</button>
+        <button class="seg-btn" data-val="topbar">Desktop · Bovenbalk</button>
+        <button class="seg-btn" data-val="mobile">iPhone / iPad</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="stage-outer">
+    <div class="hx-stage is-highlighting" id="stage" data-mode="whisper" data-state="speaking">
+
+      <!-- Ambient Halo (Normaal) -->
+      <div class="atlas-halo" aria-hidden="true">
+        <div class="atlas-halo-edge"></div>
+        <div class="atlas-halo-aurora"></div>
+        <div class="atlas-halo-scan"></div>
+      </div>
+
+      <!-- TOP-CENTER LIQUID GLASS ATLAS ISLAND -->
+      <div class="atlas-anchor">
+        <div class="atlas-island" id="island" data-size="whisper">
+
+          <div class="island-bar" id="islandBar" title="Klik om Atlas uit te klappen / in te klappen">
+            <div class="atlas-core-wrap">
+              <canvas class="atlas-core-canvas" id="coreCanvas" width="52" height="52"></canvas>
+            </div>
+
+            <div class="island-meta">
+              <span class="island-name">Atlas</span>
+              <span class="island-dot"></span>
+              <span class="island-status" id="statusLabel">Antwoord via Claude</span>
+            </div>
+
+            <div class="wave-bars" aria-hidden="true">
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+            </div>
+
+            <button type="button" class="i-icon-btn" id="btnExpand" title="Uitklappen / Inklappen" onclick="event.stopPropagation()">
+              <svg id="expandChevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .28s ease;"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+          </div>
+
+          <!-- Expanded Drawer (Pure Claude MCP data: Topic, Subs, Log) -->
+          <div class="island-drawer-wrap">
+            <div class="island-drawer-inner">
+              <div class="island-body">
+                <div class="island-top-row">
+                  <span class="connector-badge"><span class="connector-dot"></span> CLAUDE MCP · LIVE</span>
+                  <div style="display:flex;gap:5px;">
+                    <button type="button" class="i-icon-btn" id="btnReset" title="Reset paneel">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    </button>
+                    <button type="button" class="i-icon-btn" id="btnClose" title="Inklappen (Esc)">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div id="standbyNote" class="standby-note" style="display:none;">
+                  Verbonden met Claude. Praat of typ in <strong>Claude Chat</strong> — Hypex navigeert, markeert en vat live mee samen.
+                </div>
+
+                <div id="activeContent" style="display:flex;flex-direction:column;gap:12px;">
+                  <!-- Topic & Points (from Claude live_topic) -->
+                  <div class="topic-card" id="topicCard">
+                    <div class="topic-kicker">ONDERWERP · WEEK 50</div>
+                    <div class="topic-title">Jumbo Werkdiensten (24,5 uur)</div>
+                    <ul class="topic-points">
+                      <li>Ma 7 dec · 16:00 – 21:00 (5u)</li>
+                      <li>Wo 9 dec · 14:30 – 20:30 (6u)</li>
+                      <li>Do 10 dec · 16:30 – 22:00 (5,5u)</li>
+                      <li>Vr 11 dec · 17:00 – 01:00 (8u · sluitdienst)</li>
+                    </ul>
+                  </div>
+
+                  <!-- Live Subtitles (from Claude live_say / subs) -->
+                  <div class="subs-block">
+                    <div class="island-heard" id="heardText">Jij: “Hoeveel uur moet ik volgende week werken? Highlight ze even.”</div>
+                    <div class="island-reply" id="replyText">Volgende week werk je 4 diensten bij Jumbo — samen 24,5 uur. Ik heb ze direct voor je gemarkeerd.</div>
+                    <div class="subs-prev">
+                      <div><span style="opacity:.7">16:58 ·</span> Week 50 geopend en naar je avonddiensten gescrold.</div>
+                    </div>
+                  </div>
+
+                  <!-- Compact Action Log -->
+                  <ul class="log-list">
+                    <li><span class="log-time">17:01</span><span>Agenda geopend op Week 50 (7–13 dec)</span></li>
+                    <li><span class="log-time">17:01</span><span>4 werkdiensten gemarkeerd met spotlight</span></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating Whisper Subtitle + Toast Chips -->
+        <div class="whisper-strip">
+          <div class="whisper-bubble">
+            <div class="whisper-heard" id="whisperHeard">Jij: “Hoeveel uur moet ik volgende week werken?”</div>
+            <div class="whisper-text" id="whisperText">Volgende week werk je 4 diensten — totaal 24,5 uur.</div>
+          </div>
+          <div class="whisper-pills" id="whisperPills">
+            <span class="whisper-pill">✦ 4 Jumbo-diensten gemarkeerd</span>
+            <span class="whisper-pill">Week 50</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- HYPEX v3 MOCKUP -->
+      <div class="hx-app">
+        <div class="hx-mobile-bar">
+          <span>17:03</span>
+          <span style="opacity:.75;font-size:11px;">5G · 84%</span>
+        </div>
+
+        <div class="hx-topbar">
+          <div class="hx-brand"><span class="hx-brand-mark">H</span> Hypex</div>
+          <div class="hx-topbar-links">
+            <span>Dashboard</span>
+            <span class="is-active">Agenda</span>
+            <span>Taken</span>
+            <span>Focus</span>
+            <span>Jumbo ★</span>
+            <span>Geld</span>
+          </div>
+          <span class="hx-kbd">Ctrl K</span>
+        </div>
+
+        <aside class="hx-sidebar">
+          <div class="hx-brand"><span class="hx-brand-mark">H</span> Hypex</div>
+          <nav class="hx-nav">
+            <div class="hx-nav-item"><span class="hx-nav-dot"></span> Dashboard</div>
+            <div class="hx-nav-item is-active"><span class="hx-nav-dot"></span> Agenda</div>
+            <div class="hx-nav-item"><span class="hx-nav-dot"></span> Taken</div>
+            <div class="hx-nav-item"><span class="hx-nav-dot"></span> Focus</div>
+            <div class="hx-nav-item"><span class="hx-nav-dot"></span> Recap</div>
+            <div class="hx-nav-item"><span class="hx-nav-dot"></span> Notities</div>
+            <div class="hx-nav-item"><span class="hx-nav-dot"></span> Jumbo ★</div>
+            <div class="hx-nav-item"><span class="hx-nav-dot"></span> Geld</div>
+          </nav>
+          <div class="hx-sidebar-foot">
+            <button type="button" class="hx-atlas-trigger" id="sidebarAtlasBtn">
+              <span style="display:flex;align-items:center;gap:7px;">
+                <span style="width:7px;height:7px;border-radius:50%;background:var(--atlas-hex);box-shadow:0 0 8px var(--atlas-hex);"></span>
+                Atlas
+              </span>
+              <span class="hx-kbd">Ctrl+J</span>
+            </button>
+          </div>
+        </aside>
+
+        <main class="hx-main">
+          <div class="hx-page-head">
+            <div class="hx-page-title">Agenda</div>
+            <div class="hx-page-meta">
+              <span class="hx-week-pill">Week 50 · 7–13 dec</span>
+              <span style="opacity:.7;">24,5u werk</span>
+            </div>
+          </div>
+
+          <div class="hx-cal">
+            <div class="hx-cal-hours">
+              <span>09:00</span><span>12:00</span><span>15:00</span><span>18:00</span><span>21:00</span><span>00:00</span>
+            </div>
+            <div class="hx-cal-col">
+              <div class="hx-cal-day"><span>Ma</span><strong>7</strong></div>
+              <div class="hx-cal-body">
+                <div class="hx-ev is-school" style="top:14px;height:74px;"><div class="hx-ev-t">College Interactie</div><div class="hx-ev-s">09:30 – 11:30</div></div>
+                <div class="hx-ev is-work" style="top:196px;height:124px;"><div class="hx-ev-t">Jumbo Dienst</div><div class="hx-ev-s">16:00 – 21:00 · 5u</div></div>
+              </div>
+            </div>
+            <div class="hx-cal-col">
+              <div class="hx-cal-day is-today"><span>Di</span><strong>8</strong></div>
+              <div class="hx-cal-body">
+                <div class="hx-ev is-school" style="top:42px;height:86px;"><div class="hx-ev-t">Project Sprint</div><div class="hx-ev-s">10:30 – 13:00</div></div>
+                <div class="hx-ev is-gym" style="top:172px;height:62px;"><div class="hx-ev-t">Push Training</div><div class="hx-ev-s">15:30 – 17:00</div></div>
+              </div>
+            </div>
+            <div class="hx-cal-col">
+              <div class="hx-cal-day"><span>Wo</span><strong>9</strong></div>
+              <div class="hx-cal-body">
+                <div class="hx-ev is-work" style="top:154px;height:146px;"><div class="hx-ev-t">Jumbo Dienst</div><div class="hx-ev-s">14:30 – 20:30 · 6u</div></div>
+              </div>
+            </div>
+            <div class="hx-cal-col hx-col-hide-sm">
+              <div class="hx-cal-day"><span>Do</span><strong>10</strong></div>
+              <div class="hx-cal-body">
+                <div class="hx-ev is-school" style="top:24px;height:90px;"><div class="hx-ev-t">Werkgroep UX</div><div class="hx-ev-s">09:45 – 12:15</div></div>
+                <div class="hx-ev is-work" style="top:210px;height:126px;"><div class="hx-ev-t">Jumbo Avond</div><div class="hx-ev-s">16:30 – 22:00 · 5,5u</div></div>
+              </div>
+            </div>
+            <div class="hx-cal-col hx-col-hide-sm">
+              <div class="hx-cal-day"><span>Vr / Za</span><strong>11–12</strong></div>
+              <div class="hx-cal-body">
+                <div class="hx-ev is-work" style="top:226px;height:168px;"><div class="hx-ev-t">Jumbo Sluitdienst</div><div class="hx-ev-s">17:00 – 01:00 · 8u</div></div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <div class="hx-mobile-nav">
+          <span>Home</span><span class="is-active">Agenda</span><span>Taken</span><span>Focus</span><span>Meer</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const stage = document.getElementById('stage');
+  const island = document.getElementById('island');
+  const islandBar = document.getElementById('islandBar');
+  const statusLabel = document.getElementById('statusLabel');
+  const whisperHeard = document.getElementById('whisperHeard');
+  const whisperText = document.getElementById('whisperText');
+  const whisperPills = document.getElementById('whisperPills');
+  const standbyNote = document.getElementById('standbyNote');
+  const activeContent = document.getElementById('activeContent');
+  const topicCard = document.getElementById('topicCard');
+  const expandChevron = document.getElementById('expandChevron');
+  const btnExpand = document.getElementById('btnExpand');
+  const btnReset = document.getElementById('btnReset');
+  const btnClose = document.getElementById('btnClose');
+  const btnScenario = document.getElementById('btnScenario');
+  const scenarioLabel = document.getElementById('scenarioLabel');
+  const sidebarAtlasBtn = document.getElementById('sidebarAtlasBtn');
+  const waveBars = Array.from(document.querySelectorAll('.wave-bar'));
+
+  const state = {
+    mode: 'whisper',      // pill | whisper | expanded
+    atlas: 'speaking',    // standby | action | speaking | topic
+    viewport: 'sidebar',  // sidebar | topbar | mobile
+    timers: [],
+    running: false,
+  };
+
+  const CONTENT = {
+    standby: {
+      status: 'Verbonden',
+      whisperHeard: '',
+      whisperText: '',
+      pills: [],
+      highlight: false,
+      showTopic: false,
+    },
+    action: {
+      status: 'Voert uit via Claude…',
+      whisperHeard: 'Jij: “Hoeveel uur moet ik volgende week werken?”',
+      whisperText: 'Week 50 openen en werkdiensten markeren…',
+      pills: ['⟳ agenda · week 50', '⟳ spotlight werk'],
+      highlight: true,
+      showTopic: false,
+    },
+    speaking: {
+      status: 'Antwoord via Claude',
+      whisperHeard: 'Jij: “Hoeveel uur moet ik volgende week werken?”',
+      whisperText: 'Volgende week werk je 4 diensten — totaal 24,5 uur.',
+      pills: ['✦ 4 Jumbo-diensten gemarkeerd', 'Week 50'],
+      highlight: true,
+      showTopic: false,
+    },
+    topic: {
+      status: 'Jumbo · 24,5 uur',
+      whisperHeard: '',
+      whisperText: 'Overzicht Week 50 staat klaar in het Atlas-paneel.',
+      pills: ['✦ 4 diensten · 24,5u totaal'],
+      highlight: true,
+      showTopic: true,
+    },
+  };
+
+  function syncUI() {
+    stage.dataset.mode = state.mode;
+    stage.dataset.state = state.atlas;
+    stage.classList.remove('vp-sidebar', 'vp-topbar', 'vp-mobile');
+    stage.classList.add('vp-' + state.viewport);
+
+    island.dataset.size = state.mode;
+    const cfg = CONTENT[state.atlas];
+    stage.classList.toggle('is-highlighting', cfg.highlight);
+
+    statusLabel.textContent = cfg.status;
+    whisperHeard.textContent = cfg.whisperHeard;
+    whisperHeard.style.display = cfg.whisperHeard ? 'block' : 'none';
+    whisperText.textContent = cfg.whisperText;
+    whisperPills.innerHTML = cfg.pills.map(p => `<span class="whisper-pill">${p}</span>`).join('');
+
+    const isStandby = state.atlas === 'standby';
+    standbyNote.style.display = isStandby ? 'block' : 'none';
+    activeContent.style.display = isStandby ? 'none' : 'flex';
+    topicCard.style.display = cfg.showTopic ? 'flex' : 'none';
+
+    expandChevron.style.transform = state.mode === 'expanded' ? 'rotate(180deg)' : 'rotate(0deg)';
+
+    document.querySelectorAll('.seg-row').forEach(row => {
+      const grp = row.dataset.group;
+      const val = grp === 'state' ? state.atlas : state[grp];
+      row.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('is-active', b.dataset.val === val));
+    });
+  }
+
+  document.querySelectorAll('.seg-row').forEach(row => {
+    row.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      stopScenario();
+      const grp = row.dataset.group;
+      const val = btn.dataset.val;
+      if (grp === 'state') {
+        state.atlas = val;
+        if (val === 'topic') state.mode = 'expanded';
+        else if (val === 'standby') state.mode = 'pill';
+        else if (state.mode === 'pill') state.mode = 'whisper';
+      } else {
+        state[grp] = val;
+      }
+      syncUI();
+    });
+  });
+
+  function toggleExpand() {
+    stopScenario();
+    state.mode = state.mode === 'expanded' ? (state.atlas === 'standby' ? 'pill' : 'whisper') : 'expanded';
+    syncUI();
+  }
+  islandBar.addEventListener('click', toggleExpand);
+  btnExpand.addEventListener('click', toggleExpand);
+  sidebarAtlasBtn.addEventListener('click', toggleExpand);
+  btnClose.addEventListener('click', () => { stopScenario(); state.mode = state.atlas === 'standby' ? 'pill' : 'whisper'; syncUI(); });
+  btnReset.addEventListener('click', () => { stopScenario(); state.atlas = 'standby'; state.mode = 'pill'; syncUI(); });
+
+  function stopScenario() {
+    state.timers.forEach(clearTimeout);
+    state.timers = [];
+    state.running = false;
+    btnScenario.classList.remove('is-running');
+    scenarioLabel.textContent = 'Simuleer Claude-actie (10s)';
+  }
+
+  btnScenario.addEventListener('click', () => {
+    if (state.running) { stopScenario(); return; }
+    state.running = true;
+    btnScenario.classList.add('is-running');
+    scenarioLabel.textContent = 'Simulatie loopt… (stop)';
+    const steps = [
+      [0,    () => { state.atlas = 'standby';  state.mode = 'pill';     syncUI(); }],
+      [1200, () => { state.atlas = 'action';   state.mode = 'whisper';  syncUI(); }],
+      [3600, () => { state.atlas = 'speaking'; state.mode = 'whisper';  syncUI(); }],
+      [6800, () => { state.atlas = 'topic';    state.mode = 'expanded'; syncUI(); }],
+      [10000,() => { stopScenario(); }],
+    ];
+    steps.forEach(([ms, fn]) => state.timers.push(setTimeout(fn, ms)));
+  });
+
+  // Atlas Core Canvas (Terracotta #D97757)
+  const canvas = document.getElementById('coreCanvas');
+  const ctx = canvas.getContext('2d');
+  let t = 0;
+
+  function render() {
+    t += 0.032;
+    const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+    ctx.clearRect(0, 0, w, h);
+
+    const standby = state.atlas === 'standby';
+    const action = state.atlas === 'action';
+    const active = !standby;
+    const energy = action ? 0.55 : active ? 0.42 + Math.sin(t * 3.2) * 0.18 : 0.14;
+
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 24);
+    grad.addColorStop(0, `rgba(217,119,87,${standby ? 0.42 : 0.85})`);
+    grad.addColorStop(0.55, `rgba(217,119,87,${standby ? 0.12 : 0.24})`);
+    grad.addColorStop(1, 'rgba(217,119,87,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t * (action ? 1.9 : standby ? 0.18 : 0.55));
+    ctx.strokeStyle = `rgba(217,119,87,${standby ? 0.45 : 0.85})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([11, 6, 4, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 19.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-t * (action ? 2.4 : 0.75));
+    ctx.strokeStyle = `rgba(255,248,238,${standby ? 0.28 : 0.65})`;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([14, 12]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const coreR = 5.6 + energy * 3.4;
+    ctx.fillStyle = 'rgba(217,119,87,0.95)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = `rgba(255,250,242,${standby ? 0.5 : 0.9})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy, coreR * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+
+    waveBars.forEach((bar, i) => {
+      let bh = 4;
+      if (action) bh = 4 + ((Math.sin(t * 4.4 - i * 0.8) + 1) * 0.5) * 8;
+      else if (active) bh = 4 + Math.abs(Math.sin(t * 3.4 + i * 1.1)) * 9;
+      bar.style.height = `${bh.toFixed(1)}px`;
+    });
+
+    requestAnimationFrame(render);
+  }
+
+  syncUI();
+  render();
+})();
+</script>
+</body>
+</html>

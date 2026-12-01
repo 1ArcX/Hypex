@@ -1042,7 +1042,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => useLiveStore.getState().toggle()}
-              aria-label={liveOn ? 'Jarvis Live uit' : 'Jarvis Live aan'}
+              aria-label={liveOn ? 'Atlas live uit' : 'Atlas live aan'}
               aria-pressed={liveOn}
               style={{
                 background: liveOn ? 'rgba(63,208,255,0.14)' : 'none',
@@ -1052,7 +1052,7 @@ export default function App() {
               }}
             >
               <LiveOrb size={18} status={liveOn ? 'connected' : 'off'} />
-              <span>Jarvis</span>
+              <span>Atlas</span>
             </button>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {/* Sync dot — tap to sync manually */}

@@ -51,12 +51,12 @@
 
 .hl-orb { position: relative; display: inline-block; flex-shrink: 0; }
 .hl-orb svg { width: 100%; height: 100%; overflow: visible; display: block; }
-.hl-orb circle { fill: none; stroke: var(--hl, #3fd0ff); transform-origin: 50px 50px; }
+.hl-orb circle { fill: none; stroke: var(--hl, var(--accent, #D97757)); transform-origin: 50px 50px; }
 .hl-orb-r1 { stroke-width: 1.2; stroke-dasharray: 3 6; opacity: 0.7; animation: hl-spin 16s linear infinite; }
 .hl-orb-r2 { stroke-width: 2; stroke-dasharray: 60 30 20 40; opacity: 0.85; animation: hl-spin 7s linear infinite reverse; }
 .hl-orb-r3 { stroke-width: 1; opacity: 0.5; }
-.hl-orb .hl-orb-core { fill: var(--hl, #3fd0ff); stroke: none; filter: drop-shadow(0 0 6px #3fd0ff); animation: hl-breathe 2.4s ease-in-out infinite; }
-.hl-orb.is-idle .hl-orb-core { fill: #5b7f8f; filter: none; }
+.hl-orb .hl-orb-core { fill: var(--hl, var(--accent, #D97757)); stroke: none; filter: drop-shadow(0 0 6px var(--hl, var(--accent, #D97757))); animation: hl-breathe 2.4s ease-in-out infinite; }
+.hl-orb.is-idle .hl-orb-core { fill: var(--c-text-3, #8c897f); filter: none; }
 .hl-orb.is-hit .hl-orb-core { animation: hl-hit 0.9s ease-out; }
 .hl-orb.is-hit .hl-orb-r2 { animation-duration: 1.2s; }
 .hl-orb.is-p-listening .hl-orb-core { fill: #ff5e7e; filter: drop-shadow(0 0 10px #ff5e7e); animation: none; transition: transform 0.08s linear; }
