@@ -10,7 +10,7 @@ export const RELEASES = [
     date: '2026-12-01',
     title: 'Atlas: kort "Oké." en dan meteen laten zien',
     items: [
-      { area: 'app', text: "Vóór hij iets op je scherm zet zegt Atlas hooguit \"Oké.\" en springt Dash meteen mee; de uitleg komt daarna. Vraagt hij een notitie zonder te zeggen welke, dan opent Dash je notities in plaats van een fout te geven." },
+      { area: 'app', text: "Vóór hij iets op je scherm zet zegt Atlas hooguit \"Oké.\" en springt Dash meteen mee; hij vertelt niet meer tussendoor wat hij doet, de uitleg komt pas als alles klaar is. Vraagt hij een notitie zonder te zeggen welke, dan opent Dash je notities in plaats van een fout te geven." },
     ],
   },
   {
