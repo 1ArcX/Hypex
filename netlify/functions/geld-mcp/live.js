@@ -85,12 +85,13 @@ const TOOLS = [
       + 'section = zichtbare kaarttitel(s) om op te lichten, bv. dashboard: Vandaag, Volgende, Geld, Werkuren, Deadlines, Nog in te plannen, Komende dagen; '
       + 'recap: De dag in uren, Gepland tegenover gedaan, Studeren, Doelen voor vandaag; geld: Nog over deze maand, Vandaag, Deze week, Inkomsten, Prognose, Spaarstreak, Rekeningen. '
       + 'tab = tab om aan te klikken, bv. geld: Enveloppen, Jaar, Home; recap: Vandaag, Week, Geschiedenis. '
-      + 'Geld: category opent een envelop, date (+ ids) opent de uitgaven van die dag met die uitgaven opgelicht. Taken: view taken + ids. Notitie: view note + id + lines.',
+      + 'Geld: category opent een envelop, date (+ to voor een periode, + ids) opent de uitgaven van die dag/periode met die uitgaven opgelicht. Taken: view taken + ids. Notitie: view note + id + lines.',
     inputSchema: {
       type: 'object',
       properties: {
         view: { type: 'string', enum: ['agenda', 'task', 'note', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'] },
-        date: { type: 'string', description: 'YYYY-MM-DD (agenda)' },
+        date: { type: 'string', description: 'YYYY-MM-DD (agenda: dag/week; geld: dag of begin van een periode)' },
+        to: { type: 'string', description: 'geld: einde van de periode (YYYY-MM-DD), bv. vorige week = date maandag + to zondag' },
         ids: { type: 'array', items: { type: 'string' }, description: 'Items oplichten. agenda: feed:<id>, event:<id> of task:<id>; taken: task:<id> (takenlijst); geld: uitgave-ids' },
         type: { type: 'string', description: 'agenda: alle items van dit type in beeld oplichten (Werk, School, Sport…)' },
         slot: { type: 'object', properties: { start: HM, end: HM }, description: 'agenda: tijdvak op date oplichten' },
@@ -130,6 +131,7 @@ const isHm = (t) => /^\d{1,2}:\d{2}$/.test(t || '')
 async function callTool(uid, name, args = {}) {
   if (name === 'hypex_show') {
     if (args.date && !isDay(args.date)) throw new Error('date moet YYYY-MM-DD zijn')
+    if (args.to && !isDay(args.to)) throw new Error('to moet YYYY-MM-DD zijn')
     if ((args.view === 'task' || args.view === 'note') && !args.id) throw new Error('id is nodig om een taak of notitie te openen')
     if (args.slot && (!isHm(args.slot.start) || !isHm(args.slot.end))) throw new Error('slot moet { start: HH:MM, end: HH:MM } zijn')
     if (args.proposal && !args.slot) throw new Error('proposal heeft een slot nodig')
@@ -140,7 +142,7 @@ async function callTool(uid, name, args = {}) {
       ids: Array.isArray(args.ids) ? args.ids.map(String).slice(0, 30) : undefined, type: args.type || undefined,
       slot: args.slot || undefined, proposal: args.proposal?.title ? { title: String(args.proposal.title), type: args.proposal.type || undefined } : undefined,
       scroll_to: isHm(args.scroll_to) ? args.scroll_to : undefined, section, tab: args.tab || undefined, folder: args.folder || undefined,
-      category: args.category ? String(args.category) : undefined,
+      category: args.category ? String(args.category) : undefined, to: args.to || undefined,
       lines: Array.isArray(args.lines) ? args.lines.map(String).slice(0, 12) : undefined,
     } : null
     return { ok: await broadcast(uid, [show, topicOf(args)]) }
