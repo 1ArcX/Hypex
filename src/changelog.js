@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 71,
+    date: '2026-12-01',
+    title: 'Hypex Live: afvinken en periodes',
+    items: [
+      { area: 'taken', text: "Vinkt Claude een taak af, dan zie je hem: staat hij in je agenda (met tijd of dagdeel), dan in de agenda op die dag, anders in je takenlijst. Opgelichte items worden nu ook even groter en weer kleiner, zodat je meteen ziet welke Claude bedoelt." },
+      { area: 'geld', text: "Claude kan je uitgaven van een hele periode laten zien, zoals vorige week, met die uitgaven opgelicht. Een dag in een eerdere maand, zoals 30 november, werkt nu ook: Geld springt eerst naar die maand." },
+    ],
+  },
+  {
     id: 70,
     date: '2026-12-01',
     title: 'Hypex Live laat meer zien',

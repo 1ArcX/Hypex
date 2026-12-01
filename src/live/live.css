@@ -161,7 +161,9 @@
 .hl-focus { outline: 1.5px solid #3fd0ff !important; outline-offset: 3px;
   box-shadow: 0 0 0 5px rgba(63, 208, 255, 0.14), 0 0 34px rgba(63, 208, 255, 0.3) !important; animation: hl-focus-in 0.45s ease, hl-focus-pulse 1.6s ease-in-out 0.45s 3; }
 
-.hl-item { border-radius: 10px; animation: hl-item 7s ease forwards; }
+.hl-item { border-radius: 10px; animation: hl-item 7s ease forwards, hl-pop 0.5s ease-in-out 0.3s 2; }
+/* Kort groter en weer kleiner: "deze bedoel ik" */
+@keyframes hl-pop { 0%, 100% { transform: scale(1); } 45% { transform: scale(1.045); } }
 @keyframes hl-item {
   0% { box-shadow: 0 0 0 0 rgba(63, 208, 255, 0); }
   8%, 70% { box-shadow: 0 0 0 1.5px #3fd0ff, 0 0 22px rgba(63, 208, 255, 0.35); background-color: rgba(63, 208, 255, 0.07); }

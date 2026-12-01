@@ -58,11 +58,13 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
   const [showInkomsten, setShowInkomsten] = useState(false)
   const [showUitgaven, setShowUitgaven] = useState(false)
   const [uitgavenDay, setUitgavenDay] = useState<string | null>(null)
+  const [uitgavenRange, setUitgavenRange] = useState<{ from: string; to: string } | null>(null)
   const [envelopeCat, setEnvelopeCat] = useState<string | null>(null)
   const [showBankInbox, setShowBankInbox] = useState(false)
 
   // Hypex Live: Claude laat iets in Geld zien → tab, envelop openen of uitgaven van een dag (met opgelichte uitgaven)
   const setActiveTab = useGeldStore(s => s.setActiveTab)
+  const setMonth = useGeldStore(s => s.setMonth)
   const liveShow = useLiveStore((s: any) => s.show)
   useEffect(() => {
     if (!liveShow || liveShow.view !== 'geld' || Date.now() - liveShow.at > 8000) return
@@ -75,7 +77,16 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
         || stats.allCategories.find(c => norm(c.label).includes(want) || want.includes(norm(c.label)))
       if (cat) { setShowUitgaven(false); setEnvelopeCat(cat.id) }
     } else if (liveShow.date || liveShow.ids?.length) {
-      setEnvelopeCat(null); setUitgavenDay(liveShow.date || null); setShowUitgaven(true)
+      // Uitgaven van een dag of periode: eerst naar de juiste maand (30 nov staat niet in december).
+      // Periode over twee maanden → de maand waarin hij eindigt.
+      const from: string | null = liveShow.date || null
+      const to: string | null = liveShow.to && liveShow.to > (from || '') ? liveShow.to : null
+      const anchor = to || from
+      if (anchor) setMonth(Number(anchor.slice(0, 4)), Number(anchor.slice(5, 7)) - 1)
+      setEnvelopeCat(null)
+      if (from && to) { setUitgavenDay(null); setUitgavenRange({ from, to }) }
+      else { setUitgavenRange(null); setUitgavenDay(from) }
+      setShowUitgaven(true)
     }
   }, [liveShow?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const bank = useBank(userId)
@@ -178,7 +189,7 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
       )}
       {showAnalyse && (
         <AnalyseSheet stats={stats} onClose={() => setShowAnalyse(false)}
-          onOpenDay={iso => { setUitgavenDay(iso); setShowUitgaven(true) }} />
+          onOpenDay={iso => { setUitgavenRange(null); setUitgavenDay(iso); setShowUitgaven(true) }} />
       )}
       {showInkomsten && (
         <InkomstenSheet stats={stats} savings={savings} userId={userId} isCurrentMonth={isCurrentMonth}
@@ -190,8 +201,8 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
           onDelete={deleteExpense} />
       )}
       {showUitgaven && (
-        <UitgavenSheet stats={stats} onClose={() => { setShowUitgaven(false); setUitgavenDay(null) }}
-          dayFilter={uitgavenDay} onClearFilter={() => setUitgavenDay(null)}
+        <UitgavenSheet stats={stats} onClose={() => { setShowUitgaven(false); setUitgavenDay(null); setUitgavenRange(null) }}
+          dayFilter={uitgavenDay} rangeFilter={uitgavenRange} onClearFilter={() => { setUitgavenDay(null); setUitgavenRange(null) }}
           onEdit={openEdit} onDelete={deleteExpense} onPlan={() => setShowPlanned(true)} />
       )}
       {envelopeCat && (

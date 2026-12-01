@@ -1148,7 +1148,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                     const isLive = liveMatch(item)
                     if (isLive && liveDay) liveCols.add(di)
                     const isHL = (highlightKey && getItemHighlightKey(item) === highlightKey) || isLive
-                    const hlStyle = isLive ? { outline: '2px solid #3fd0ff', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(63,208,255,0.18), 0 0 20px rgba(63,208,255,0.35)', zIndex: 20, opacity: 1 } : isHL ? { outline: '2px solid rgba(255,255,255,0.9)', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(255,255,255,0.18), 0 0 18px rgba(255,255,255,0.25)', zIndex: 20, opacity: 1 } : {}
+                    const hlStyle = isLive ? { outline: '2px solid #3fd0ff', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(63,208,255,0.18), 0 0 20px rgba(63,208,255,0.35)', zIndex: 20, opacity: 1, animation: 'hl-pop 0.5s ease-in-out 0.3s 2' } : isHL ? { outline: '2px solid rgba(255,255,255,0.9)', outlineOffset: '1px', boxShadow: '0 0 0 4px rgba(255,255,255,0.18), 0 0 18px rgba(255,255,255,0.25)', zIndex: 20, opacity: 1 } : {}
 
                     if (item.type === 'work') {
                       const sh = item.data
@@ -1282,8 +1282,11 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                           {list.map(t => {
                             const c = categoryColor(taskCategory(t))
                             const dk = `dp-task-${t.id}-${di}`
+                            // Hypex Live: losse taak in een dagdeel-blok oplichten (+ scan over die dag)
+                            const dpLive = !!liveHL?.keys?.has(`task:${t.id}`)
+                            if (dpLive && liveDay) liveCols.add(di)
                             return (
-                              <div key={t.id}
+                              <div key={t.id} data-hl={dpLive ? '1' : undefined}
                                 {...dragBind(!t.recurrence ? { key: dk, kind: 'task', mode: 'day', data: t, di, dayStr: toDateStr(d), dur: t.duration_minutes >= 15 ? t.duration_minutes : 60, title: t.title, color: c } : null)}
                                 className={isDragSrc(dk) ? 'is-drag-src' : undefined}
                                 onClick={e => { e.stopPropagation(); onViewDetail ? onViewDetail(t) : onEditTask?.(t) }}
@@ -1291,7 +1294,8 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
                                 title={t.title}
                                 style={{ pointerEvents: 'auto', height: DP_ROW_PX - 2, boxSizing: 'border-box', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', fontSize: 11, fontWeight: 600, padding: '0 5px', borderRadius: 5,
                                   background: `color-mix(in srgb, ${c} 16%, var(--c-surface-solid))`, borderLeft: `3px solid ${c}`, color: `color-mix(in srgb, ${c} 60%, white)`,
-                                  whiteSpace: 'nowrap', overflow: 'hidden', opacity: t.completed ? 0.55 : 1, textDecoration: t.completed ? 'line-through' : 'none' }}>
+                                  whiteSpace: 'nowrap', overflow: 'hidden', opacity: t.completed ? 0.55 : 1, textDecoration: t.completed ? 'line-through' : 'none',
+                                  ...(dpLive ? { outline: '2px solid #3fd0ff', outlineOffset: '1px', boxShadow: '0 0 14px rgba(63,208,255,0.45)', opacity: 1, animation: 'hl-pop 0.5s ease-in-out 0.3s 2' } : {}) }}>
                                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.recurrence ? '🔁 ' : ''}{t.title}</span>
                                 {t.note_id && <NoteProgress noteId={t.note_id} style={{ marginLeft: 'auto', flexShrink: 0 }} />}
                               </div>

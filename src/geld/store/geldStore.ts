@@ -11,6 +11,8 @@ interface GeldStore {
   selMonth: number
   goToPrevMonth: () => void
   goToNextMonth: () => void
+  /** Direct naar een maand (Hypex Live); niet voorbij de huidige maand */
+  setMonth: (y: number, m: number) => void
 
   // Zoeken als slide-up sheet vanuit Home
   searchOpen: boolean
@@ -45,6 +47,11 @@ export const useGeldStore = create<GeldStore>((set) => ({
       ? { selYear: s.selYear - 1, selMonth: 11 }
       : { selMonth: s.selMonth - 1 }
   ),
+  setMonth: (y, m) => set(() => {
+    const d = new Date()
+    if (y > d.getFullYear() || (y === d.getFullYear() && m > d.getMonth())) return { selYear: d.getFullYear(), selMonth: d.getMonth() }
+    return { selYear: y, selMonth: m }
+  }),
   goToNextMonth: () => set((s) => {
     const d = new Date()
     const nowY = d.getFullYear(), nowM = d.getMonth()

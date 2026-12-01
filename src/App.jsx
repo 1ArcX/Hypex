@@ -645,7 +645,7 @@ export default function App() {
       if (p.lines?.length) useLiveStore.getState().setFlash('note', p.lines, { id: p.id })
     } else if (view === 'geld' && isAdmin) {
       // GeldPage regelt zelf tab, envelop en uitgaven-van-een-dag (geen tekst-zoektocht nodig)
-      useLiveStore.getState().setShow({ view: 'geld', tab: p.tab || null, category: p.category || null, date: p.date || null, ids: p.ids || [] })
+      useLiveStore.getState().setShow({ view: 'geld', tab: p.tab || null, category: p.category || null, date: p.date || null, to: p.to || null, ids: p.ids || [] })
       if (p.ids?.length) useLiveStore.getState().setFlash('geld', p.ids)
       handleSetActivePage('geld')
       if (p.section?.length) spotlight(p.section)
@@ -694,8 +694,17 @@ export default function App() {
         showLive({ view: 'geld', date: it.date || todayISO(), ids: [it.id] })
         return
       }
-      // Agenda: alleen bij nieuw of verplaatst. Afvinken (routine schuift door naar morgen) of verwijderen
-      // laat het scherm staan waar het was.
+      // Afgevinkt / weer open: staat de taak in de agenda (met tijd of dagdeel), dan daar tonen op de dag van
+      // afvinken; anders in de takenlijst. Een routine schuift door naar de volgende keer: toon vandaag, niet morgen.
+      if (c.area === 'tasks' && it.id && ['completed', 'reopened'].includes(c.action)) {
+        const t = tasks.find(x => x.id === it.id)
+        const inAgenda = !!t && !!(t.start_time || t.time || t.daypart)
+        const day = !t || t.recurrence ? todayISO() : (t.date || todayISO())
+        if (inAgenda) showLive({ view: 'agenda', date: day, id: it.id, item_type: 'task' })
+        else showLive({ view: 'taken', ids: [it.id] })
+        return
+      }
+      // Agenda: alleen bij nieuw of verplaatst; verwijderen laat het scherm staan waar het was.
       if (!['created', 'updated'].includes(c.action) || !it.date || !['tasks', 'events', 'feeds'].includes(c.area)) return
       const id = it.id && it.feed ? `feed:${it.id}` : it.id
       showLive({ view: 'agenda', date: it.date, id, item_type: c.area === 'tasks' ? 'task' : 'event' })
