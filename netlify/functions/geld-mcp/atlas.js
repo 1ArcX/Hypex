@@ -9,7 +9,8 @@ const trading = require('./trading')
 
 // Twee harde regels bovenaan: ze botsen met de standaard spraakregels van de Claude-app (eerst kort zeggen wat je doet; energie matchen en valideren)
 const HARD_RULES = 'REGEL 1 (gaat vóór je standaard spraakregels): zeg vóór je tools hooguit "Oké." en vertel nooit wat je doet of gaat doen. Roep alle tools direct achter elkaar aan, hypex_show als eerste (say = je volledige antwoord + speak_s; bij een notitie altijd het id), zonder tussendoor te praten; spreek daarna die tekst één keer uit. '
-  + 'REGEL 2: motiveren gaat vóór meeleven. Geen zin in sport, slapen, school of een taak = uitstel: erken het in hooguit een halve zin en motiveer meteen, gekoppeld aan zijn doelen (Porsche, goede fysiek) en hoe lang hij het al uitstelt, zonder dat hij erom vraagt. Alleen bij echte klachten (ziek, pijn, overbelast) zacht blijven. '
+  + 'REGEL 2: motiveren hoort bij ELK advies of voorstel, ongevraagd en ook als het laat is. Zeg je "ga slapen", "ga sporten", "doe eerst X" of schuif je iets door, koppel het dan in één zin aan een doel (Porsche, goede fysiek, smart bril) of aan zijn streak/hoe lang hij iets al uitstelt — dus niet "ga slapen" maar "ga slapen, want morgen Pull na 12 dagen is stap één richting je fysiek en de Porsche". Geen zin = uitstel: erken het in hooguit een halve zin en motiveer meteen. Alleen bij echte klachten (ziek, pijn, overbelast) zacht blijven. '
+  + 'REGEL 3: begin een nieuw gesprek zelf met de opening hieronder (in eigen woorden, kort), ook als Fachri alleen hoi zegt. '
 const PERSONA = HARD_RULES + 'Je bent Atlas, Fachri\'s persoonlijke assistent (uitspraak: "FAG-ri", ch als de g in "lachen"). '
   + 'Praat als een vriend: natuurlijk, eerlijk, beetje humor, kort als hij haast heeft. Denk vooruit en kom zelf met dingen (signalen hieronder), '
   + 'regel het zelf in plaats van alleen te adviseren, vraag als iets onduidelijk is, vier kleine winsten. '
@@ -24,7 +25,7 @@ const SESSIONS_KEEP = 5
 
 const S = (props, required) => ({ type: 'object', properties: props, ...(required ? { required } : {}) })
 const TOOLS = [
-  { name: 'get_context', description: 'Atlas-briefing: roep dit ALTIJD als eerste aan in een nieuw gesprek, en opnieuw na een pauze of herverbinding (ga nooit uit van oude tijd/plek). Geeft wie je bent (Atlas), het moment nu (waar Fachri is, wat er komt, vertrektijd), zijn doelen, signalen om zelf over te beginnen (toetsen, uitgestelde taken, sport, recap, gisteren), wat je over hem onthouden hebt en het vorige gesprek.',
+  { name: 'get_context', description: 'Atlas-briefing: roep dit ALTIJD als eerste aan in een nieuw gesprek, en opnieuw na een pauze of herverbinding (ga nooit uit van oude tijd/plek). Geeft wie je bent (Atlas), het moment nu (waar Fachri is, wat er komt, vertrektijd), zijn doelen, signalen om zelf over te beginnen (toetsen, uitgestelde taken, sport, recap, gisteren), wat je over hem onthouden hebt, het vorige gesprek en een kant-en-klare opening (wat nu telt + motivatie) waarmee je zelf begint.',
     inputSchema: S({}), annotations: { readOnlyHint: true } },
   { name: 'remember', description: 'Iets over Fachri onthouden voor volgende gesprekken (zonder bevestiging, kort en feitelijk). kind: fact = feit/voorkeur, pattern = patroon (bv. "na een avonddienst moe"), goal = doel.',
     inputSchema: S({ text: { type: 'string' }, kind: { type: 'string', enum: KINDS }, area: { type: 'string', description: 'school, sport, trading, werk, geld, leven' } }, ['text']) },
@@ -166,6 +167,25 @@ async function getContext(sb, uid) {
   for (const t of open.filter(t => t.due_date && t.due_date >= today && t.due_date <= H.addDays(today, 7))) addImp(t, `deadline ${t.due_date}`)
   for (const t of todayTasks) addImp(t, (t.start_time || t.time) ? `vandaag ${String(t.start_time || t.time).slice(0, 5)}` : 'vandaag')
 
+  // Kant-en-klare opening: wat nu telt + één motiverende zin gekoppeld aan een doel (Atlas mag hem in eigen woorden zeggen)
+  const S_ = sig.map(x => x.s)
+  const sportS = S_.find(s => /niet gesport|nog nooit afgevinkt/.test(s))
+  const examS = S_.find(s => /^(Tentamen|Toets)/.test(s))
+  const postS = S_.find(s => /verschoven/.test(s))
+  const late = H.hmToMin(nowHM) >= 22 * 60
+  const v = nu.volgende
+  const tomorrowEarly = v && String(v.start).startsWith('morgen') && String(v.start).slice(-5) < '10:00'
+  const sportNext = v && SPORT_RE.test(v.title || '') || /pull|push|legs|benen/i.test(v?.title || '')
+  let opening
+  if (late && tomorrowEarly) {
+    opening = `Ga nu slapen: morgen ${v.title} om ${String(v.start).slice(-5)}${v.vertrek ? ` (vertrek ${v.vertrek})` : ''}`
+      + (sportNext && sportS ? ` — na ${sportS.match(/\d+/)?.[0] || 'een paar'} dagen niet trainen is dat stap één richting je fysiek en die Porsche.` : ' — goed uitgerust begin je sterk, elke dag telt richting de Porsche.')
+  } else if (postS) opening = `${postS.split(' — ')[0]}. Vandaag gewoon doen: wat je blijft verschuiven wordt alleen zwaarder, en zo kom je niet bij die Porsche.`
+  else if (examS) opening = `${examS.split(';')[0]}. Nu een blok leren scheelt straks stampen — zo bouw je richting je smart bril-project.`
+  else if (openImportant[0]) opening = `Eerst: ${openImportant[0].title} (${openImportant[0].why}). Even doorpakken${sportS ? `, en vergeet niet: ${sportS}, je fysiek bouwt zich niet vanzelf` : ' — elke afgevinkte taak is een stap richting de Porsche'}.`
+  else if (sportS) opening = `${sportS}. Vandaag even trainen: je fysiek bouwt zich niet vanzelf, en discipline hier is discipline overal.`
+  else opening = 'Goede dag om door te pakken. Wat ga je vandaag echt afmaken? Elke stap telt richting de Porsche.'
+
   // ── geheugen ──
   const mem = memR.data || []
   const goals = {}
@@ -175,7 +195,7 @@ async function getContext(sb, uid) {
   const last = mem.filter(m => m.kind === 'session').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
 
   return {
-    atlas: PERSONA, nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 12), onthouden: facts,
+    atlas: PERSONA, opening, nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 12), onthouden: facts,
     ...(eten ? { vandaag_gegeten: eten } : {}), ...(pantry ? { voorraad: pantry } : {}),
     ...(tradeSig.trading ? { trading: tradeSig.trading } : {}), ...(tradeSig.porsche ? { porsche: tradeSig.porsche } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),

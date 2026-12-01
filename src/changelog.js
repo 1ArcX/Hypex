@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 84,
+    date: '2026-12-01',
+    title: 'Atlas motiveert bij elk advies',
+    items: [
+      { area: 'app', text: "Atlas koppelt nu elk advies aan je doelen, ook als je er niet om vraagt: niet alleen \"ga slapen\", maar \"ga slapen, morgen Pull na 12 dagen is stap één richting je fysiek en de Porsche\". Een nieuwe chat begint hij zelf met wat nu telt en een motiverende zin." },
+    ],
+  },
+  {
     id: 83,
     date: '2026-12-01',
     title: 'Atlas: kort "Oké." en dan meteen laten zien',
