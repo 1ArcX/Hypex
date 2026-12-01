@@ -8,6 +8,7 @@ import type { BudgetStats } from '../hooks/useBudgetStats'
 import type { Expense } from '../types'
 import { fmt, fmtShort } from '../lib/format'
 import { BankCard } from '../components/BankCard'
+import { PorscheMeter } from '../components/PorscheMeter'
 import type { BankState } from '../hooks/useBank'
 
 // Home: hero-saldo, dag- en weekbudget, alerts en recente transacties.
@@ -112,6 +113,7 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
       })()}
       {/* Rekeningen (ING via Enable Banking): saldo's + inbox met nieuwe banktransacties */}
       {bank && isCurrentMonth && <BankCard bank={bank} onOpenInbox={() => onOpenBankInbox?.()} />}
+      {bank && isCurrentMonth && <PorscheMeter />}
 
       {/* Level 2: vandaag · deze week · inkomsten */}
       <div className={`grid ${isCurrentMonth ? 'grid-cols-3' : 'grid-cols-2'} gap-2 mb-2`}>

@@ -40,6 +40,7 @@ const AREA = {
   save_topic: 'focus', save_grade_part: 'focus', delete_focus_item: 'focus',
   save_recap: 'recap',
   add_expense: 'geld', update_expense: 'geld', delete_expense: 'geld', process_bank_transaction: 'geld', sync_bank: 'geld', set_bank_rule: 'geld',
+  log_trade: 'trading', delete_trade: 'trading', save_outlook: 'trading', update_trading_account: 'trading', log_money_stream: 'geld',
   update_budget_config: 'geld', fill_recurring_income: 'geld', manage_category: 'geld', update_savings_account: 'geld',
 }
 const ACTIONS = ['created', 'updated', 'completed', 'reopened', 'deleted']

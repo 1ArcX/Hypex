@@ -39,7 +39,7 @@ export default function RecapPage({ userId, tasks, isAdmin }: { userId: string; 
             <EmptyState icon={Database} title="Database nog niet klaar" text="Draai supabase/migrations/add_recap.sql in Supabase → SQL Editor en herlaad de pagina." />
           </Card>
         ) : tab === 'week' ? (
-          <WeekView activity={activity} />
+          <WeekView activity={activity} userId={userId} />
         ) : tab === 'history' ? (
           <HistoryView />
         ) : (

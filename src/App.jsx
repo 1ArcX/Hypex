@@ -58,13 +58,14 @@ const GeldPage = lazy(() => import('./pages/GeldPage'))
 const HypexAIPage = lazy(() => import('./pages/HypexAIPage'))
 const FocusPage = lazy(() => import('./focus/FocusPage'))
 const RecapPage = lazy(() => import('./recap/RecapPage'))
+const TradingPage = lazy(() => import('./trading/TradingPage'))
 
 const ADMIN_EMAIL = 'zhafirfachri@gmail.com'
 
 const PAGE_NAMES = {
   dashboard: 'Home', agenda: 'Agenda', taken: 'Taken',
   focus: 'Focus', recap: 'Recap', pomodoro: 'Pomodoro', school: 'School',
-  gewoontes: 'Gewoontes', gym: 'Gym', notities: 'Notities', statistieken: 'Statistieken', jumbo: 'Jumbo', geld: 'Geld', hypexai: 'Hypex AI',
+  gewoontes: 'Gewoontes', gym: 'Gym', notities: 'Notities', statistieken: 'Statistieken', jumbo: 'Jumbo', geld: 'Geld', trading: 'Trading', hypexai: 'Hypex AI',
 }
 
 const PAGE_ORDER = ['dashboard', 'agenda', 'taken', 'focus', 'recap', 'school', 'gewoontes', 'notities', 'statistieken']
@@ -685,6 +686,7 @@ export default function App() {
       else if (area === 'notes') { setSyncTrigger(t => t + 1); fetchTasks() } // notitie ingepland = gekoppelde taak
       else if (area === 'focus') import('./focus/store/focusStore').then(m => { const s = m.useFocusStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
       else if (area === 'recap') import('./recap/store/recapStore').then(m => { const s = m.useRecapStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
+      else if (area === 'trading') window.dispatchEvent(new Event('refreshTrading'))
       else if (area === 'geld') import('./geld/store/geldStore').then(m => m.useGeldStore.getState().refresh()).catch(() => {})
     },
     onShow: showLive,
@@ -1223,6 +1225,10 @@ export default function App() {
 
             {activePage === 'jumbo' && (isAdmin || userProfile?.werk_tab) && (
               <JumboPage isAdmin={isAdmin || !!userProfile?.werk_tab} userId={user?.id} />
+            )}
+
+            {activePage === 'trading' && isAdmin && (
+              <TradingPage userId={user.id} />
             )}
 
             {activePage === 'geld' && isAdmin && (

@@ -6,6 +6,17 @@
 
 export const RELEASES = [
   {
+    id: 77,
+    date: '2026-12-01',
+    title: 'Hypex Trading, Porsche-meter en weekscore',
+    items: [
+      { area: 'app', text: "Nieuwe tab Trading: je challenge-voortgang (balans, doel van de fase, ruimte tot dag- en maxverlies, handelsdagen), je journal, de weekly outlook met raak/mis per scenario en het rode nieuws van de week voor USD, EUR en GBP." },
+      { area: 'app', text: "Vertel Atlas je trade: hij rekent de lots uit (1% = $50), zet hem in de journal en zegt het meteen als iets tegen je regels ingaat (buiten het venster, onder M15, rood nieuws, twee paren tegelijk, overtraden). Je outlook leg je vooraf vast en scoor je achteraf." },
+      { area: 'geld', text: "Porsche-meter op Home: hoe dichtbij de 911 GT3 komt, uit trading-payouts en online business. Challenge-winst staat er los onder, want funded halen is de eerste echte stap." },
+      { area: 'recap', text: "Weekscore in Recap → Week: één cijfer voor hoe locked-in je week was (taken, studie, sport, trading-discipline, recap), met het verschil met vorige week." },
+    ],
+  },
+  {
     id: 76,
     date: '2026-12-01',
     title: 'Atlas: dagritme, focus via spraak en ondertitels',
