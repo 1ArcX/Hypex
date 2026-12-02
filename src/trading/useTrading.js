@@ -32,9 +32,23 @@ export function filterNews(list, win = DEFAULT_RULES.window) {
     const { day, time } = localParts(at)
     const inWin = time >= ws && time <= we
     if (e.impact !== 'High' && !(e.impact === 'Medium' && inWin)) continue
-    out.push({ day, time, at: +at, cur: e.country, title: e.title, red: e.impact === 'High', inWin, forecast: e.forecast, previous: e.previous })
+    out.push({ day, time, at: +at, cur: e.country, title: e.title, red: e.impact === 'High', inWin, forecast: e.forecast, previous: e.previous, actual: e.actual })
   }
   return out.sort((a, b) => a.at - b.at)
+}
+
+// Belangrijkste eerst: NFP > CPI > FOMC-rentebesluit > PPI > Retail Sales > de rest
+const NEWS_PRIO = [[/non-farm/i, 'NFP'], [/CPI/i], [/federal funds rate|fomc/i], [/PPI/i], [/retail sales/i]]
+export const newsPrio = (title) => { const i = NEWS_PRIO.findIndex(([re]) => re.test(title || '')); return i < 0 ? NEWS_PRIO.length : i }
+export const newsShort = (title) => (/non-farm employment change/i.test(title || '') ? 'NFP' : title)
+/** Nieuws op hetzelfde moment samen, belangrijkste titel voorop. */
+export function groupNews(list) {
+  const g = new Map()
+  for (const n of list) { const k = `${n.at}|${n.cur}`; if (!g.has(k)) g.set(k, []); g.get(k).push(n) }
+  return [...g.values()].map(items => {
+    const sorted = [...items].sort((a, b) => newsPrio(a.title) - newsPrio(b.title) || b.red - a.red)
+    return { ...sorted[0], items: sorted, red: sorted.some(x => x.red), inWin: sorted.some(x => x.inWin), label: sorted.map(x => newsShort(x.title)).join(' + ') }
+  }).sort((a, b) => a.at - b.at || newsPrio(a.title) - newsPrio(b.title))
 }
 
 export function accountStatus(a, trades, today) {
@@ -42,18 +56,22 @@ export function accountStatus(a, trades, today) {
   const rules = { ...DEFAULT_RULES, ...(a.rules || {}) }
   const start = Number(a.start_balance), balance = Number(a.balance)
   const closed = trades.filter(t => t.status === 'closed' && t.account_id === a.id)
-  const phaseTrades = closed.filter(t => !a.phase_started || t.date >= a.phase_started)
+  const closeDay = (t) => t.close_date || t.date
+  const phaseTrades = closed.filter(t => !a.phase_started || closeDay(t) >= a.phase_started)
   const targetPct = String(a.phase) === '2' ? rules.phase2_target_pct : rules.target_pct
   const target = a.kind === 'challenge' ? r2(start * targetPct / 100) : null
   const profit = r2(balance - start)
   const todayNet = closed.filter(t => t.date === today).reduce((s, t) => s + net(t), 0)
   const dailyLimit = r2((balance - todayNet) * rules.daily_loss_pct / 100)
   const floor = r2(start * (1 - rules.max_loss_pct / 100))
-  const last = closed.length ? closed[closed.length - 1].date : a.balance_date
+  // Laatste gesloten trade uit de journal (niet de balansdatum); Funding Pips: elke 30 dagen een trade volledig sluiten
+  const last = closed.reduce((m, t) => (closeDay(t) > m ? closeDay(t) : m), '') || null
+  const deadline = last ? addDays(last, rules.inactivity_days) : null
+  const daysLeft = deadline ? daysBetween(today, deadline) : null
   return {
     rules, start, balance, target, targetPct, profit, floor,
     dailyRoom: r2(dailyLimit + Math.min(0, todayNet)), maxRoom: r2(balance - floor),
-    days: new Set(phaseTrades.map(t => t.date)).size, sinceLast: last ? daysBetween(last, today) : null,
+    days: new Set(phaseTrades.map(closeDay)).size, last, sinceLast: last ? daysBetween(last, today) : null, deadline, daysLeft,
   }
 }
 

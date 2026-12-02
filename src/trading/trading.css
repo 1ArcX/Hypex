@@ -67,3 +67,13 @@
 .tr-news-cur { width: 34px; font-weight: 700; color: var(--c-text-2); }
 .tr-news-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tr-news-title small { font-size: 11px; color: var(--c-text-3); }
+
+.tr-inact { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--r-md, 10px); font-size: 13px; border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text-2); }
+.tr-inact b { color: var(--c-text); font-weight: 600; }
+.tr-inact.is-warning { border-color: color-mix(in srgb, var(--c-warning) 45%, transparent); background: color-mix(in srgb, var(--c-warning) 12%, transparent); }
+.tr-inact.is-warning b { color: var(--c-warning); }
+.tr-inact.is-danger { border-color: color-mix(in srgb, var(--c-danger) 50%, transparent); background: color-mix(in srgb, var(--c-danger) 13%, transparent); }
+.tr-inact.is-danger b { color: var(--c-danger); }
+.tr-ok { color: var(--c-success); margin-left: 4px; vertical-align: -1px; }
+.tr-num.success { color: var(--c-success); }
+.tr-num.danger { color: var(--c-danger); }

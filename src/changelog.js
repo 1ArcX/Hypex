@@ -6,6 +6,18 @@
 
 export const RELEASES = [
   {
+    id: 88,
+    date: '2026-12-02',
+    title: 'Trading: inactiviteit, juiste handelsdagen en je challenge-geschiedenis',
+    items: [
+      { area: 'trading', text: "Overzicht telt handelsdagen en je laatste trade nu uit de journal (gesloten trades) en toont een vinkje als het minimum gehaald is." },
+      { area: 'trading', text: "Nieuw: de inactiviteitsteller van Funding Pips (elke 30 dagen een trade sluiten), oranje onder 10 dagen en rood onder 5." },
+      { area: 'trading', text: "Je trades van november (C1–C4), de overgeslagen GBPUSD-setup en het plan van 16 nov staan in de journal; per week zie je geplande posities en het resultaat in dollars." },
+      { area: 'trading', text: "Nieuws op hetzelfde moment wordt samengevoegd met het belangrijkste voorop (NFP, CPI, FOMC…), het label heet overal \"in venster\" en na afloop zie je de werkelijke waarde als de kalender die geeft." },
+      { area: 'trading', text: "Kleine dingen: 0R is grijs in plaats van groen, \"Outlook maken\" past op de tegel en de tabs wisselen meteen." },
+    ],
+  },
+  {
     id: 87,
     date: '2026-12-02',
     title: 'Atlas-island iets breder',
