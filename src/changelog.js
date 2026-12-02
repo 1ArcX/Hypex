@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 89,
+    date: '2026-12-03',
+    title: 'Atlas als echte assistent',
+    items: [
+      { area: 'app', text: "Atlas kent nu je hele week: per dag de complete agenda (ook werk, school, reizen en rijles) en je taken. Hij noemt of plant geen dag meer zonder die echt te kennen." },
+      { area: 'app', text: "'s Avonds begint Atlas zelf over je avondafsluiting: eerst je uitgaven (nieuwe ING-transacties en de routine \"Uitgaven beren\"), dan je dagrecap. Pratend kan ook zonder scherm." },
+      { area: 'app', text: "Zeg je waar je bent of wat je niet kunt (onderweg, op de fiets, geen scherm), of wijs je iets af, dan onthoudt Atlas dat de rest van het gesprek en stelt hij alleen nog dingen voor die passen." },
+    ],
+  },
+  {
     id: 88,
     date: '2026-12-02',
     title: 'Trading: inactiviteit, juiste handelsdagen en je challenge-geschiedenis',
