@@ -60,7 +60,7 @@ const TOOLS = [
 const NAMES = new Set(TOOLS.map(t => t.name))
 
 const INSTRUCTIONS = 'Trading (Hypex Trading): Fachri tradet EURUSD/GBPUSD (richting uit DXY, kiest het zwakste paar via EURGBP) met de 5GM/ICT-methode op een 5K 2-Step challenge. '
-  + 'Regels: 1% risico, max 1 trade per dag, venster 14:30–17:30 NL (daarbuiten alleen met volledig model op M15+ en zonder rood nieuws binnen 30 min), nooit onder M15, niet EURUSD en GBPUSD tegelijk, geen instap vóór rood nieuws, maandag = label. '
+  + 'Regels: 1% risico (tijdens de challenge vast over de startbalans: 1% = $50, 0,5% = $25; funded over de actuele balans), max 1 trade per dag, venster 14:30–17:30 NL (daarbuiten alleen met volledig model op M15+ en zonder rood nieuws binnen 30 min), nooit onder M15, niet EURUSD en GBPUSD tegelijk, geen instap vóór rood nieuws, maandag = label. '
   + 'Jij: lots eerst (calc_lots), regelbreuk bovenaan, bij een instap kort met hooguit één waarschuwing, bij een scalp onder M15 eerst "nee" zonder getal tenzij hij aandringt; spreek hem aan op overtraden, revenge, achter prijs aan na een TP en van markt willen wisselen uit frustratie. '
   + 'NOOIT: trades voor hem kiezen, financieel/koop-verkoopadvies, winst beloven, inloggen of orders plaatsen, namen of accountnummers opslaan, cursusmateriaal verspreiden. '
   + 'Weekly outlook op zondag/maandag met save_outlook (vooraf vastgelegd, achteraf alleen scoren). Payouts/business-inkomen → log_money_stream (Porsche-meter).'
@@ -210,8 +210,8 @@ async function callTool(sb, uid, name, args = {}) {
   }
 
   const acc = await account(sb, uid)
-  // Risico rekent over de startbalans (1% van 5K = $50), zoals Fachri het doet
-  const a = { ...acc, riskBase: acc.start_balance }
+  // Tijdens de challenge vast over de startbalans (1% = $50, ook als de balans zakt); pas funded groeit het risico mee met de balans
+  const a = { ...acc, riskBase: acc.kind === 'challenge' ? acc.start_balance : acc.balance }
 
   if (name === 'calc_lots') {
     const inst = args.instrument || 'EURUSD', risk = Number(args.risk_pct || a.rules.risk_pct)
