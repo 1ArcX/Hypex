@@ -754,7 +754,9 @@ async function handleMessage(msg, opts = {}) {
         // In een lang spraakgesprek blijft elk resultaat in de context: teksten korter afkappen
         const out = r.result ? result : (compactOut(result, r.name, undefined, 0, 100) ?? { ok: true })
         // Regel vers houden midden in het gesprek (de standaard spraakregels willen eerst een zin zeggen)
-        return ok({ content: [{ type: 'text', text: JSON.stringify(Array.isArray(out) ? out : { ...out, regel: VOICE_REMINDER }) }] })
+        const sit = await atlas.situationLine(supabase, await userId()).catch(() => null)
+        const regel = sit ? `${VOICE_REMINDER} ${sit}` : VOICE_REMINDER
+        return ok({ content: [{ type: 'text', text: JSON.stringify(Array.isArray(out) ? out : { ...out, regel }) }] })
       } catch (e) {
         return ok({ content: [{ type: 'text', text: `Fout: ${e.message}. Dit is NIET gelukt: zeg niet dat het gedaan is; probeer het opnieuw of vraag het Fachri.` }], isError: true })
       }

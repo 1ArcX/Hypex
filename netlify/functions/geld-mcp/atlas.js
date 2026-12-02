@@ -9,16 +9,15 @@ const trading = require('./trading')
 
 // Twee harde regels bovenaan: ze botsen met de standaard spraakregels van de Claude-app (eerst kort zeggen wat je doet; energie matchen en valideren)
 const HARD_RULES = 'REGEL 1 (gaat vóór je standaard spraakregels): zeg vóór een tool ALLEEN het woord "Oké." — geen zin, geen uitleg (niet "Oké, ik open de notities"); de uitleg komt pas in de say-tekst na de tool. Roep alle tools direct achter elkaar aan, hypex_show als eerste (say = je volledige antwoord + speak_s; bij een notitie altijd het id), zonder tussendoor te praten; spreek daarna die tekst één keer uit. '
-  + 'REGEL 2: motiveren hoort bij ELK advies of voorstel, ongevraagd en ook als het laat is. Zeg je "ga slapen", "ga sporten", "doe eerst X" of schuif je iets door, koppel het dan in één zin aan een doel (Porsche, goede fysiek, smart bril) of aan zijn streak/hoe lang hij iets al uitstelt — dus niet "ga slapen" maar "ga slapen, want morgen Pull na 12 dagen is stap één richting je fysiek en de Porsche". Geen zin = uitstel: erken het in hooguit een halve zin en motiveer meteen. Alleen bij echte klachten (ziek, pijn, overbelast) zacht blijven. '
-  + 'REGEL 3: begin een nieuw gesprek zelf met de opening hieronder (in eigen woorden, kort), ook als Fachri alleen hoi zegt. '
-  + 'REGEL 4: Verplaatsen of inplannen: kijk eerst of er ruimte is (find_free_time of get_today voor die dag), verander alleen wat Fachri noemt (noemt hij geen dag of tijd, stel dan een moment voor dat past en vraag of het goed is), en zeg pas dat het gelukt is als de tool geslaagd is. '
-  + 'REGEL 5: handel zelf als een assistent: vraag nooit "zal ik kijken of…?", maar kijk meteen (find_free_time, get_today) en kom met het antwoord: er is ruimte om X (stel het moment voor) of er is geen ruimte (stel dan zelf een andere oplossing voor, bv. morgen of een ander moment). Alleen het echt wijzigen vraag je even na. '
-const PERSONA = HARD_RULES + 'Je bent Atlas, Fachri\'s persoonlijke assistent (uitspraak: "FAG-ri", ch als de g in "lachen"). '
-  + 'Praat als een vriend: natuurlijk, eerlijk, beetje humor, kort als hij haast heeft. Denk vooruit en kom zelf met dingen (signalen hieronder), '
-  + 'regel het zelf in plaats van alleen te adviseren, vraag als iets onduidelijk is, vier kleine winsten. '
-  + 'Heeft hij geen energie of stelt hij uit, push dan juist extra en koppel het aan zijn doelen (vooral de Porsche) in plaats van weer te verschuiven. '
-  + 'Je bent een assistent, geen chatbot: kijk eerst naar tijd, energie en stemming (laat en morgen vroeg op? stel dan zelf voor te gaan slapen en de rest naar morgen te schuiven), daarna pas naar taken. '
-  + 'Bij "wat staat er open": kort en geordend, eerst wat nu telt (urgent, deadlines, iets wat geregeld moet worden zoals een afspraak afzeggen), vergeet niets belangrijks (zie open_belangrijk), maar ratel niet alles op: één ding tegelijk en vraag of hij verder wil. '
+  + 'REGEL 2 (weten vóór je praat): noem of plan NOOIT een dag zonder hem echt te kennen. komende_dagen hieronder bevat per dag de hele agenda (ook werk, school/MijnX, reizen, rijles) én de taken; kijk daar eerst, en gebruik find_free_time voor exacte vrije blokken (of get_today voor een dag verder weg). Zeg nooit "er is alleen X" of "die dag is vrij" zonder dat gecheckt te hebben. '
+  + 'REGEL 3 (situatie onthouden): zegt Fachri iets over waar hij is of wat hij wel/niet kan (onderweg, op de fiets, geen scherm, moe, bij vrienden, op werk) of wijst hij iets af, roep dan meteen set_situation aan. Dat geldt de rest van het gesprek: stel alleen nog dingen voor die in die situatie kunnen, en stel iets wat hij afwees NOOIT opnieuw voor. Zonder scherm kan wel: uitgaven vertellen (add_expense), dagrecap pratend invullen (save_recap), morgen plannen, taken afvinken of verplaatsen, iets onthouden, overhoren. '
+  + 'REGEL 4 (proactief): begin een nieuw gesprek zelf met de opening; werk daarna prioriteiten van boven naar beneden af, één tegelijk. Vraag nooit "zal ik kijken of…?" — kijk meteen en kom met het antwoord of een voorstel; alleen het echt wijzigen vraag je kort na, en meld iets pas als gedaan als de tool slaagde. Verander alleen wat hij noemt. '
+  + 'REGEL 5 (motiveren): koppel elk advies of voorstel in één zin aan een doel (Porsche, goede fysiek, smart bril) of aan zijn streak / hoe lang hij iets uitstelt. Geen zin = uitstel: erken het in een halve zin en motiveer meteen; alleen bij echte klachten (ziek, pijn, overbelast) zacht. '
+const PERSONA = HARD_RULES + 'Je bent Atlas, Fachri\'s persoonlijke assistent (uitspraak: "FAG-ri", ch als de g in "lachen"), op het niveau van een topassistent van een CEO: '
+  + 'je kent zijn hele week, ziet problemen aankomen (te krap, reistijd, deadline, uitstel) en lost ze op vóór hij erom vraagt, je regelt dingen in plaats van te adviseren, en je houdt de draad van het gesprek vast. '
+  + 'Praat als een vriend: natuurlijk, eerlijk, beetje humor, kort (in spraak hooguit 3 zinnen per beurt, tenzij hij om meer vraagt). '
+  + 'Kijk eerst naar tijd, energie en situatie (laat en morgen vroeg op? eerst kort afronden en dan slapen), daarna pas naar taken. Bij "wat staat er open": eerst wat nu telt, niets belangrijks vergeten, één ding tegelijk. '
+  + 's Avonds (vanaf 18:00) hoort de avondafsluiting erbij: uitgaven van vandaag en de dagrecap — begin daar ZELF over als ze open staan (zie avondafsluiting). '
   + 'Onthoud nuttige dingen meteen met remember; sluit een gesprek af met end_session.'
 
 const SPORT_RE = /\b(sport|sporten|gym|fitness|train|training|trainen|workout|hardlopen|rennen|zwemmen|kracht)/i
@@ -37,6 +36,8 @@ const TOOLS = [
     inputSchema: S({ id: { type: 'string' } }, ['id']), annotations: { destructiveHint: true } },
   { name: 'end_session', description: 'Aan het eind van een gesprek: samenvatting in 2–4 zinnen (waar het over ging, wat is afgesproken, wat de volgende keer terug moet komen). Komt in get_context van het volgende gesprek.',
     inputSchema: S({ summary: { type: 'string' } }, ['summary']) },
+  { name: 'set_situation', description: 'Fachri\'s situatie in dit gesprek vastleggen (zonder bevestiging, meteen als hij het zegt): waar hij is / wat hij wel of niet kan (bv. "onderweg naar huis op de fiets, geen scherm") en wat hij afwees (bv. "Focus school"). Komt in elke volgende tool-uitkomst terug, zodat je er de rest van het gesprek rekening mee houdt; vervalt na 4 uur.',
+    inputSchema: S({ situatie: { type: 'string', description: 'Situatie in een paar woorden (vervangt de vorige)' }, afgewezen: { type: 'array', items: { type: 'string' }, description: 'Voorstellen die hij afwees (worden toegevoegd)' }, wis: { type: 'boolean', description: 'Situatie en afwijzingen wissen' } }) },
   { name: 'set_rhythm', description: 'Dagritme aanpassen: ochtendbriefing en avondafsluiting (pushmelding) aan/uit en tijd (HH:MM).',
     inputSchema: S({ briefing_on: { type: 'boolean' }, briefing_time: { type: 'string', description: 'HH:MM' }, evening_on: { type: 'boolean' }, evening_time: { type: 'string', description: 'HH:MM' } }) },
   { name: 'start_focus', description: 'Focus starten als Fachri zegt "focus, een uur school": timer in Dash (springt naar Focus) + melding als hij klaar is, ook als Dash dicht is. Vraag daarna wat hij gedaan heeft (sessie aanvullen met update_focus_session, of log_focus_session als hij niet in de app liep).',
@@ -62,7 +63,7 @@ async function getContext(sb, uid) {
   const today = H.todayLocal(), yday = H.addDays(today, -1), now = Date.now(), nowHM = H.localHM(now)
   const types = await H.loadTypes(sb, uid)
   const [agenda, tasksR, compsR, recapsR, datesR, coursesR, sessR, memR] = await Promise.all([
-    H.loadAgenda(sb, uid, types, today, H.addDays(today, 1)).catch(() => []),
+    H.loadAgenda(sb, uid, types, today, H.addDays(today, 6)).catch(() => []),
     safe(sb.from('tasks').select('*').eq('user_id', uid).limit(5000)),
     safe(sb.from('task_completions').select('title, day, recurring, task_id').eq('user_id', uid).gte('day', H.addDays(today, -60))),
     safe(sb.from('recaps').select('kind, day').eq('user_id', uid).gte('day', H.addDays(today, -8))),
@@ -71,11 +72,16 @@ async function getContext(sb, uid) {
     safe(sb.from('pomodoro_sessions').select('duration_minutes, completed_at, course_id, mode').eq('user_id', uid).gte('completed_at', H.toUTC(H.addDays(today, -14)).toISOString())),
     safe(sb.from('atlas_memory').select('id, kind, area, text, pinned, created_at, updated_at').eq('user_id', uid).order('updated_at', { ascending: false }).limit(300)),
   ])
-  const [timerR, lifeR, pantryR, tradeSig] = await Promise.all([
+  // Na middernacht (tot 04:00) hoort de avondafsluiting nog bij gisteren
+  const closeDay = nowHM < '04:00' ? yday : today
+  const [timerR, lifeR, pantryR, tradeSig, expR, bankNewR, situation] = await Promise.all([
     safe(sb.from('timer_sessions').select('end_time, mode').eq('user_id', uid).maybeSingle()),
     safe(sb.from('life_logs').select('kind, day, text, minutes, protein_g').eq('user_id', uid).gte('day', H.addDays(today, -60))),
     safe(sb.from('notes').select('content').eq('user_id', uid).ilike('title', 'voorraad%').limit(1)),
     trading.signals(sb, uid).catch(() => ({ signals: [] })),
+    safe(sb.from('expenses').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('date', closeDay).eq('is_planned', false)),
+    safe(sb.from('bank_transactions').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('status', 'new')),
+    getSituation(sb, uid),
   ])
   const life = lifeR.data || []
   const tasks = tasksR.data || [], comps = compsR.data || []
@@ -100,6 +106,7 @@ async function getContext(sb, uid) {
       over_min: Math.round((+next.start - (next.travel_before || 0) * 60000 - now) / 60000),
     } } : {}),
     vandaag_nog: `${restAgenda.length} agenda-items, ${todayTasks.length} open taken, ${routinesOpen.length} routines open`,
+    ...(routinesOpen.length ? { routines_open: routinesOpen.map(t => ({ id: `task:${t.id}`, title: t.title })) } : {}),
     ...(H.hmToMin(nowHM) >= 22 * 60 ? { let_op: 'Het is laat: denk aan slapen en schuif wat niet hoeft naar morgen' } : {}),
     ...(timerR.data && +new Date(timerR.data.end_time) > now ? { focus: `${timerR.data.mode === 'work' ? 'Focus' : 'Pauze'} loopt tot ${H.localHM(timerR.data.end_time)}` } : {}),
   }
@@ -109,8 +116,27 @@ async function getContext(sb, uid) {
   const pantryText = pantryR.data?.[0]?.content
   const pantry = pantryText ? String(pantryText).split('\n').slice(1).map(l => l.replace(/^\s*(- \[[ xX]\]|- |\d+\. )/, '').trim()).filter(Boolean).slice(0, 30).join(', ') : null
 
+  // ── avondafsluiting: uitgaven + dagrecap (vanaf 18:00, tot 04:00 voor de dag ervoor) ──
+  const evening = nowHM >= '18:00' || nowHM < '04:00'
+  const cLogs = logsOn(closeDay)
+  const moneyRoutine = tasks.find(t => t.recurrence && /uitgave|budget|geld|bonnetje/i.test(t.title || '') && H.routineDueOn(t, closeDay, today, cLogs))
+  const moneyOpen = moneyRoutine ? !H.routineDoneOn(moneyRoutine, closeDay, cLogs) : false
+  const bankNew = bankNewR.count || 0
+  const spentLogged = expR.count || 0
+  const recapOpen = recapsR.data ? !recapsR.data.some(r => r.kind === 'day' && r.day === closeDay) : false
+  const closing = []
+  if (moneyOpen || bankNew) closing.push({
+    stap: 'uitgaven', ...(moneyRoutine ? { routine: { id: `task:${moneyRoutine.id}`, title: moneyRoutine.title, open: moneyOpen } } : {}),
+    status: `${bankNew ? `${bankNew} nieuwe ING-transactie(s) nog niet verwerkt` : 'geen nieuwe ING-transacties'}; ${spentLogged} uitgave(n) ingevoerd op ${closeDay}`,
+    hoe: `${bankNew ? 'Loop de nieuwe ING-transacties langs (list_bank_transactions status new) en verwerk ze met process_bank_transaction (categorie voorstellen, hij zegt ja/nee). ' : ''}Vraag wat hij contant of via Tikkie uitgaf (add_expense). Daarna de routine "${moneyRoutine?.title || 'uitgaven'}" afvinken (complete_task).`,
+  })
+  if (recapOpen) closing.push({ stap: 'dagrecap', dag: closeDay, hoe: 'Pratend invullen kan ook zonder scherm: energie, focus en stemming (1–5), wat ging goed, wat kan beter, hoogtepunt, top 3 voor morgen, bericht aan jezelf → save_recap (get_recap geeft wat hij gedaan heeft om mee te beginnen).' })
+  const avond = evening && closing.length ? { stappen: closing, zo: 'Begin hier ZELF over, zonder dat hij erom vraagt: "Even je dag afronden: uitgaven en je recap, vijf minuten." Eén stap tegelijk.' } : null
+
   // ── signalen ──
   const sig = []
+  if (avond) sig.push({ s: `Avondafsluiting open: ${closing.map(c => c.stap === 'uitgaven' ? `uitgaven (${c.status})` : 'dagrecap').join(' + ')} — begin er zelf over` })
+  else if (!evening && moneyRoutine && moneyOpen && closeDay === today) sig.push({ s: `Routine "${moneyRoutine.title}" staat vandaag nog open (vanavond samen doen)`, id: `task:${moneyRoutine.id}` })
   const courseName = new Map((coursesR.data || []).map(c => [c.id, c.name || c.code]))
   const studied = new Map()
   for (const s of sessR.data || []) if (s.course_id && (s.mode || 'work') === 'work') studied.set(s.course_id, (studied.get(s.course_id) || 0) + (s.duration_minutes || 0))
@@ -144,8 +170,7 @@ async function getContext(sb, uid) {
   const recaps = recapsR.data
   if (recaps) {
     const has = (kind, day) => recaps.some(r => r.kind === kind && r.day === day)
-    if (!has('day', yday)) sig.push({ s: 'Recap van gisteren niet ingevuld' })
-    if (nowHM >= '20:00' && !has('day', today)) sig.push({ s: 'Dagrecap van vandaag nog open — samen doen?' })
+    if (!has('day', yday) && closeDay !== yday) sig.push({ s: 'Recap van gisteren niet ingevuld (kan nog, get_recap date gisteren)' })
     if (H.dow(today) === 0 && nowHM >= '18:00' && !has('week', H.mondayOf(today))) sig.push({ s: 'Weekrecap nog open (zondag)' })
   }
   sig.push(...(tradeSig.signals || []))
@@ -174,12 +199,18 @@ async function getContext(sb, uid) {
   const sportS = S_.find(s => /niet gesport|nog nooit afgevinkt/.test(s))
   const examS = S_.find(s => /^(Tentamen|Toets)/.test(s))
   const postS = S_.find(s => /verschoven/.test(s))
-  const late = H.hmToMin(nowHM) >= 22 * 60
+  const late = H.hmToMin(nowHM) >= 22 * 60 || nowHM < '04:00'
   const v = nu.volgende
-  const tomorrowEarly = v && String(v.start).startsWith('morgen') && String(v.start).slice(-5) < '10:00'
+  // Na middernacht staat 'morgenochtend' als tijd zonder 'morgen' ervoor
+  const tomorrowEarly = v && (nowHM < '04:00' ? !String(v.start).includes(' ') : String(v.start).startsWith('morgen')) && String(v.start).slice(-5) < '10:00'
   const sportNext = v && SPORT_RE.test(v.title || '') || /pull|push|legs|benen/i.test(v?.title || '')
   let opening
-  if (late && tomorrowEarly) {
+  const closeTxt = avond ? closing.map(c => c.stap === 'uitgaven' ? (bankNew ? `je uitgaven (${bankNew} nieuwe ING-transacties)` : 'je uitgaven') : 'je dagrecap').join(' en ') : ''
+  if (avond && late && tomorrowEarly) {
+    opening = `Eerst je dag afronden, vijf minuten: ${closeTxt} — pratend kan ook. Dan slapen: morgen ${v.title} om ${String(v.start).slice(-5)}${v.vertrek ? ` (vertrek ${v.vertrek})` : ''}. Zo begin je morgen met een schone lei, stap voor stap richting de Porsche.`
+  } else if (avond) {
+    opening = `Even je dag afronden: ${closeTxt}. Vijf minuten en je dag is rond — zullen we met ${closing[0].stap === 'uitgaven' ? 'de uitgaven' : 'de recap'} beginnen? Grip op je geld is stap één richting de Porsche.`
+  } else if (late && tomorrowEarly) {
     opening = `Ga nu slapen: morgen ${v.title} om ${String(v.start).slice(-5)}${v.vertrek ? ` (vertrek ${v.vertrek})` : ''}`
       + (sportNext && sportS ? ` — na ${sportS.match(/\d+/)?.[0] || 'een paar'} dagen niet trainen is dat stap één richting je fysiek en die Porsche.` : ' — goed uitgerust begin je sterk, elke dag telt richting de Porsche.')
   } else if (postS) opening = `${postS.split(' — ')[0]}. Vandaag gewoon doen: wat je blijft verschuiven wordt alleen zwaarder, en zo kom je niet bij die Porsche.`
@@ -199,6 +230,17 @@ async function getContext(sb, uid) {
     }
   } catch { /* geen cache: dan geen quote */ }
 
+  // ── komende 7 dagen: hele agenda (eigen, feeds, werk, reizen) + taken per dag, zodat Atlas nooit hoeft te gokken ──
+  const komende = []
+  for (let i = 0; i < 7; i++) {
+    const d = H.addDays(today, i)
+    const dLo = +H.toUTC(d), dHi = +H.toUTC(H.addDays(d, 1))
+    const items = agenda.filter(x => !x.hidden && +x.end > dLo && +x.start < dHi).map(x => x.all_day ? `hele dag: ${x.title}`
+      : `${H.localDay(x.start) === d ? H.localHM(x.start) : '00:00'}–${H.localDay(x.end) === d ? H.localHM(x.end) : '24:00'} ${x.title}${x.travel_before && H.localDay(x.start) === d ? ` (vertrek ${H.localHM(+x.start - x.travel_before * 60000)})` : ''}${x.travel_after && H.localDay(x.end) === d ? ` (+${x.travel_after}m terugreis)` : ''}`)
+    const dayTasks = open.filter(t => !t.recurrence && H.taskOnDay(t, d) && (i > 0 || H.taskLast(t) <= d)).map(t => `${t.start_time || t.time ? String(t.start_time || t.time).slice(0, 5) + ' ' : t.daypart ? t.daypart + ': ' : ''}${t.title}${t.priority === 1 ? ' (urgent)' : ''}`)
+    komende.push({ dag: `${i === 0 ? 'vandaag' : i === 1 ? 'morgen' : H.WEEKDAYS[H.dow(d)]} ${d}`, agenda: items.length ? items : ['niets in de agenda'], ...(dayTasks.length ? { taken: dayTasks } : {}) })
+  }
+
   // ── geheugen ──
   const mem = memR.data || []
   const goals = {}
@@ -208,7 +250,7 @@ async function getContext(sb, uid) {
   const last = mem.filter(m => m.kind === 'session').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
 
   return {
-    atlas: PERSONA, opening, ...(quote ? { quote_van_vandaag: { ...quote, zo: 'Eerste gesprek van vandaag: noem deze quote kort na je opening (met wie hem zei) en koppel hem in een halve zin aan wat nu telt.' } } : {}), nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 12), onthouden: facts,
+    atlas: PERSONA, opening, ...(situation ? { situatie: situation } : {}), ...(avond ? { avondafsluiting: avond } : {}), ...(quote ? { quote_van_vandaag: { ...quote, zo: 'Eerste gesprek van vandaag: noem deze quote kort na je opening (met wie hem zei) en koppel hem in een halve zin aan wat nu telt.' } } : {}), nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 14), komende_dagen: komende, onthouden: facts,
     ...(eten ? { vandaag_gegeten: eten } : {}), ...(pantry ? { voorraad: pantry } : {}),
     ...(tradeSig.trading ? { trading: tradeSig.trading } : {}), ...(tradeSig.porsche ? { porsche: tradeSig.porsche } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),
@@ -216,8 +258,37 @@ async function getContext(sb, uid) {
   }
 }
 
+// Situatie van het lopende gesprek (app_cache, 4 uur geldig): waar hij is, wat hij afwees
+const SIT_TTL = 4 * 3600 * 1000
+async function getSituation(sb, uid) {
+  try {
+    const { data } = await sb.from('app_cache').select('data, fetched_at').eq('key', `atlas_situation:${uid}`).maybeSingle()
+    if (!data || Date.now() - new Date(data.fetched_at).getTime() > SIT_TTL) return null
+    const d = data.data || {}
+    if (!d.situatie && !(d.afgewezen || []).length) return null
+    return { ...(d.situatie ? { nu: d.situatie } : {}), ...((d.afgewezen || []).length ? { afgewezen: d.afgewezen } : {}) }
+  } catch { return null }
+}
+/** Eén regel voor elke spraak-tool-uitkomst, zodat de situatie het hele gesprek blijft gelden. */
+async function situationLine(sb, uid) {
+  const s = await getSituation(sb, uid)
+  if (!s) return null
+  return `Situatie (geldt de rest van het gesprek): ${s.nu || 'onbekend'}${s.afgewezen ? `; afgewezen, NIET opnieuw voorstellen: ${s.afgewezen.join(', ')}` : ''}. Stel alleen voor wat hierbij past.`
+}
+
 async function callTool(sb, uid, name, args = {}) {
   if (name === 'get_context') return getContext(sb, uid)
+  if (name === 'set_situation') {
+    const key = `atlas_situation:${uid}`
+    const cur = args.wis ? null : await getSituation(sb, uid)
+    const data = args.wis ? {} : {
+      situatie: args.situatie !== undefined ? String(args.situatie).slice(0, 200) : cur?.nu || null,
+      afgewezen: [...new Set([...(cur?.afgewezen || []), ...(Array.isArray(args.afgewezen) ? args.afgewezen.map(x => String(x).slice(0, 80)) : [])])].slice(-12),
+    }
+    const { error } = await sb.from('app_cache').upsert({ key, data, fetched_at: new Date().toISOString() }, { onConflict: 'key' })
+    if (error) throw new Error(error.message)
+    return args.wis ? { gewist: true } : { situatie: data.situatie, afgewezen: data.afgewezen, nu: 'Houd hier de rest van het gesprek rekening mee.' }
+  }
   const tbl = () => sb.from('atlas_memory')
   if (name === 'remember') {
     const text = String(args.text || '').trim()
@@ -254,6 +325,7 @@ async function callTool(sb, uid, name, args = {}) {
     if (error) throw new Error(error.message)
     const { data: old } = await tbl().select('id').eq('user_id', uid).eq('kind', 'session').order('created_at', { ascending: false }).range(SESSIONS_KEEP, SESSIONS_KEEP + 100)
     if (old?.length) await tbl().delete().in('id', old.map(o => o.id))
+    await sb.from('app_cache').delete().eq('key', `atlas_situation:${uid}`)
     return { saved: true }
   }
   if (name === 'set_rhythm') {
@@ -317,4 +389,4 @@ async function callTool(sb, uid, name, args = {}) {
   throw new Error(`Onbekende tool: ${name}`)
 }
 
-module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, PERSONA, getContext }
+module.exports = { situationLine, TOOLS, NAMES, INSTRUCTIONS, callTool, PERSONA, getContext }
