@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 87,
+    date: '2026-12-02',
+    title: 'Atlas-island iets breder',
+    items: [
+      { area: 'app', text: "De Atlas-island is in rust iets breder, zodat \"Verbonden\" helemaal te lezen is." },
+    ],
+  },
+  {
     id: 86,
     date: '2026-12-02',
     title: 'Atlas opent agenda-items, quote van de dag en betere ondertitels',
