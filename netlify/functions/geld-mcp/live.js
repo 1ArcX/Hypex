@@ -99,12 +99,12 @@ const TOOLS = [
       + 'section = zichtbare kaarttitel(s) om op te lichten, bv. dashboard: Vandaag, Volgende, Geld, Werkuren, Deadlines, Nog in te plannen, Komende dagen; '
       + 'recap: De dag in uren, Gepland tegenover gedaan, Studeren, Doelen voor vandaag; geld: Nog over deze maand, Vandaag, Deze week, Inkomsten, Prognose, Spaarstreak, Rekeningen. '
       + 'tab = tab om aan te klikken, bv. geld: Enveloppen, Jaar, Home; recap: Vandaag, Week, Geschiedenis. '
-      + 'Geld: category opent een envelop, date (+ to voor een periode, + ids) opent de uitgaven van die dag/periode met die uitgaven opgelicht. Werkuren: view dashboard + work week|month. Taken: view taken + ids. Notitie: view note + id + lines. '
+      + 'Geld: category opent een envelop, date (+ to voor een periode, + ids) opent de uitgaven van die dag/periode met die uitgaven opgelicht. Werkuren: view dashboard + work week|month. Taken: view taken + ids. Notitie: view note + id + lines. Agenda-item openen (detailvenster, bv. "open de rijles"): view event + id (event:<id> of feed:<id>) + date. '
       + 'Focus: view focus + id (vak: naam, code of id) opent dat vak; ids = onderwerpen/datums/sessies (naam of id) om op te lichten; tab Overzicht, Vakken, Kalender, Inzichten. Geld-tab Analyse opent de analyse.',
     inputSchema: {
       type: 'object',
       properties: {
-        view: { type: 'string', enum: ['agenda', 'task', 'note', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'] },
+        view: { type: 'string', enum: ['agenda', 'event', 'task', 'note', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'] },
         date: { type: 'string', description: 'YYYY-MM-DD (agenda: dag/week; geld: dag of begin van een periode)' },
         work: { type: 'string', enum: ['week', 'month'], description: 'dashboard: werkuren-kaart op week of maand (periode) zetten en oplichten (+ date = welke week/maand)' },
         to: { type: 'string', description: 'geld: einde van de periode (YYYY-MM-DD), bv. vorige week = date maandag + to zondag' },
@@ -113,7 +113,7 @@ const TOOLS = [
         slot: { type: 'object', properties: { start: HM, end: HM }, description: 'agenda: tijdvak op date oplichten' },
         proposal: { type: 'object', properties: { title: { type: 'string' }, type: { type: 'string' } }, description: 'agenda + slot: voorstel als spook-blok; de gebruiker accepteert (wordt een taak) of weigert' },
         scroll_to: HM,
-        id: { type: 'string', description: 'task/note: id; focus: vak (naam, code of id)' },
+        id: { type: 'string', description: 'task/note: id; event: event:<id> of feed:<id> (opent het agenda-item); focus: vak (naam, code of id)' },
         section: { type: 'array', items: { type: 'string' }, description: 'Kaarttitel(s) om op te lichten' },
         tab: { type: 'string', description: 'Tab om aan te klikken (geld: Home, Enveloppen, Jaar, Analyse; focus: Overzicht, Vakken, Kalender, Inzichten)' },
         folder: { type: 'string', description: 'notities: map openen' },
@@ -153,6 +153,7 @@ async function callTool(uid, name, args = {}) {
     if (args.to && !isDay(args.to)) throw new Error('to moet YYYY-MM-DD zijn')
     // Notitie/taak zonder id: niet falen maar de notities/takenlijst tonen (en Claude laten weten dat het id nodig is)
     let fallback = null
+    if (args.view === 'event' && !args.id) args = { ...args, view: 'agenda' }
     if ((args.view === 'task' || args.view === 'note') && !args.id) { fallback = args.view === 'note' ? 'notities' : 'taken'; args = { ...args, view: fallback } }
     if (args.slot && (!isHm(args.slot.start) || !isHm(args.slot.end))) throw new Error('slot moet { start: HH:MM, end: HH:MM } zijn')
     if (args.proposal && !args.slot) throw new Error('proposal heeft een slot nodig')

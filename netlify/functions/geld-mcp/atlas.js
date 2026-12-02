@@ -12,6 +12,7 @@ const HARD_RULES = 'REGEL 1 (gaat vóór je standaard spraakregels): zeg vóór 
   + 'REGEL 2: motiveren hoort bij ELK advies of voorstel, ongevraagd en ook als het laat is. Zeg je "ga slapen", "ga sporten", "doe eerst X" of schuif je iets door, koppel het dan in één zin aan een doel (Porsche, goede fysiek, smart bril) of aan zijn streak/hoe lang hij iets al uitstelt — dus niet "ga slapen" maar "ga slapen, want morgen Pull na 12 dagen is stap één richting je fysiek en de Porsche". Geen zin = uitstel: erken het in hooguit een halve zin en motiveer meteen. Alleen bij echte klachten (ziek, pijn, overbelast) zacht blijven. '
   + 'REGEL 3: begin een nieuw gesprek zelf met de opening hieronder (in eigen woorden, kort), ook als Fachri alleen hoi zegt. '
   + 'REGEL 4: Verplaatsen of inplannen: kijk eerst of er ruimte is (find_free_time of get_today voor die dag), verander alleen wat Fachri noemt (noemt hij geen dag of tijd, stel dan een moment voor dat past en vraag of het goed is), en zeg pas dat het gelukt is als de tool geslaagd is. '
+  + 'REGEL 5: handel zelf als een assistent: vraag nooit "zal ik kijken of…?", maar kijk meteen (find_free_time, get_today) en kom met het antwoord: er is ruimte om X (stel het moment voor) of er is geen ruimte (stel dan zelf een andere oplossing voor, bv. morgen of een ander moment). Alleen het echt wijzigen vraag je even na. '
 const PERSONA = HARD_RULES + 'Je bent Atlas, Fachri\'s persoonlijke assistent (uitspraak: "FAG-ri", ch als de g in "lachen"). '
   + 'Praat als een vriend: natuurlijk, eerlijk, beetje humor, kort als hij haast heeft. Denk vooruit en kom zelf met dingen (signalen hieronder), '
   + 'regel het zelf in plaats van alleen te adviseren, vraag als iets onduidelijk is, vier kleine winsten. '
@@ -187,6 +188,17 @@ async function getContext(sb, uid) {
   else if (sportS) opening = `${sportS}. Vandaag even trainen: je fysiek bouwt zich niet vanzelf, en discipline hier is discipline overal.`
   else opening = 'Goede dag om door te pakken. Wat ga je vandaag echt afmaken? Elke stap telt richting de Porsche.'
 
+  // Quote van de dag: alleen in het eerste gesprek van de dag (bijgehouden in app_cache)
+  let quote = null
+  try {
+    const key = `atlas_quote:${uid}`
+    const { data: qc } = await sb.from('app_cache').select('data').eq('key', key).maybeSingle()
+    if (qc?.data?.day !== today) {
+      quote = require('./quotes').quoteOf(today)
+      await sb.from('app_cache').upsert({ key, data: { day: today }, fetched_at: new Date().toISOString() }, { onConflict: 'key' })
+    }
+  } catch { /* geen cache: dan geen quote */ }
+
   // ── geheugen ──
   const mem = memR.data || []
   const goals = {}
@@ -196,7 +208,7 @@ async function getContext(sb, uid) {
   const last = mem.filter(m => m.kind === 'session').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
 
   return {
-    atlas: PERSONA, opening, nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 12), onthouden: facts,
+    atlas: PERSONA, opening, ...(quote ? { quote_van_vandaag: { ...quote, zo: 'Eerste gesprek van vandaag: noem deze quote kort na je opening (met wie hem zei) en koppel hem in een halve zin aan wat nu telt.' } } : {}), nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 12), onthouden: facts,
     ...(eten ? { vandaag_gegeten: eten } : {}), ...(pantry ? { voorraad: pantry } : {}),
     ...(tradeSig.trading ? { trading: tradeSig.trading } : {}), ...(tradeSig.porsche ? { porsche: tradeSig.porsche } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),

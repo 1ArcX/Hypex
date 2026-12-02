@@ -21,6 +21,7 @@ const ACTION_MS = 2600
 const LEAD_MS = 300   // Claude begint te praten zodra het tool-resultaat binnen is
 const MIN_WPS = 3.2   // nooit trager dan dit tonen (liever iets voor dan achter de stem)
 const TAIL_WORDS = 24 // zoveel woorden blijven als ondertitel in beeld
+const SENT_PAUSE_MS = 650 // pauze die de stem tussen twee zinnen neemt
 const JARVIS_KEY = 'hypex_jarvis_hud'
 const hhmm = (ts) => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -120,10 +121,30 @@ function AtlasIsland({ onClose }) {
   const whisper = !expanded && (speaking || toasts.length > 0)
   // Woorden verschijnen in Claude's spreektempo (duur − marge), zoals echte ondertitels: alleen het laatste stuk in beeld
   const words = useMemo(() => String(subs[0]?.say || '').trim().split(/\s+/).filter(Boolean), [subs[0]?.say])
-  const speechMs = Math.min(Math.max(1000, subMs - 3000), (words.length / MIN_WPS) * 1000)
-  let shown = speaking ? Math.max(1, Math.min(words.length, Math.ceil((now - lastSubAt - LEAD_MS) / speechMs * words.length))) : words.length
-  // Hele zin tonen zodra hij begint: zo loopt de tekst nooit achter de stem aan
-  while (speaking && shown < words.length && !/[.!?…]$/.test(words[shown - 1])) shown++
+  // Tijdlijn per woord: langere woorden duren langer en na elke zin pauzeert de stem even (SENT_PAUSE_MS),
+  // zodat zin twee en verder pas verschijnen als Claude ze echt begint uit te spreken
+  const timeline = useMemo(() => {
+    const ends = words.map(w => /[.!?…]["')]*$/.test(w))
+    const weights = words.map(w => 0.6 + Math.min(w.length, 14) / 8)
+    const pauses = ends.slice(0, -1).filter(Boolean).length
+    return { ends, weights, total: weights.reduce((a, x) => a + x, 0), pauses }
+  }, [words])
+  const pauseMs = timeline.pauses * SENT_PAUSE_MS
+  const talkMs = Math.max(800, Math.min(Math.max(1000, subMs - 3000) - pauseMs, (words.length / MIN_WPS) * 1000))
+  let shown = words.length
+  if (speaking) {
+    const t = now - lastSubAt - LEAD_MS
+    let acc = 0, start = 0, i = 0
+    shown = 0
+    // Zinsstart bepalen: hele zin tonen zodra de stem eraan begint, nooit eerder
+    while (i < words.length) {
+      if (i === start && acc > t) break
+      acc += timeline.weights[i] / timeline.total * talkMs
+      if (timeline.ends[i] || i === words.length - 1) { shown = i + 1; if (i < words.length - 1) acc += SENT_PAUSE_MS; start = i + 1 }
+      i++
+    }
+    shown = Math.max(1, shown || (words.findIndex((_, k) => timeline.ends[k]) + 1 || words.length))
+  }
   const tail = words.slice(Math.max(0, shown - TAIL_WORDS), shown).join(' ')
   const size = expanded ? 'expanded' : whisper || mode !== 'standby' ? 'whisper' : 'pill'
 
