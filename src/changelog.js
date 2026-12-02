@@ -6,6 +6,17 @@
 
 export const RELEASES = [
   {
+    id: 86,
+    date: '2026-12-02',
+    title: 'Atlas opent agenda-items, quote van de dag en betere ondertitels',
+    items: [
+      { area: 'agenda', text: "Zeg je \"open de rijles\", dan opent Atlas het agenda-item nu echt (het detailvenster), in plaats van het alleen op te lichten." },
+      { area: 'app', text: "In je eerste gesprek van de dag geeft Atlas een motivatiequote, gekoppeld aan wat er die dag telt." },
+      { area: 'app', text: "Atlas vraagt niet meer \"zal ik kijken of er ruimte is?\" maar kijkt meteen en komt met een voorstel, of met een andere oplossing als het niet past." },
+      { area: 'app', text: "De ondertitels in de Atlas-island wachten nu ook bij de tweede en volgende zin op de pauze van de stem, zodat ze niet meer voorlopen." },
+    ],
+  },
+  {
     id: 85,
     date: '2026-12-01',
     title: 'Atlas: alleen "Oké." en eerst checken voor hij verplaatst',

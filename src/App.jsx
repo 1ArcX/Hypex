@@ -15,7 +15,7 @@ import VersionChecker from './components/VersionChecker'
 import { callMagister } from './utils/magisterApi'
 import { ensureSomtodayCreds } from './utils/somtodayApi'
 import { awardXP, XP_TASK } from './utils/xp'
-import { advanceOnComplete, revertOnUncomplete, isDoneToday, todayISO } from './utils/recurrence'
+import { advanceOnComplete, revertOnUncomplete, isDoneToday, todayISO, toISO } from './utils/recurrence'
 import { isOverdue, isMultiDay } from './utils/taskStatus'
 import { logCompletion, removeCompletion, lastPlannedDate } from './utils/taskCompletions'
 import { fetchLatestVersion } from './utils/version'
@@ -626,14 +626,26 @@ export default function App() {
     return [`task:${s}`, `event:${s}`] // kale id (get_today geeft taken zonder voorvoegsel): beide proberen
   }
   const showLive = async (p) => {
-    const view = p.view || 'agenda'
+    let view = p.view || 'agenda'
     clearSpotlight()
+    // Agenda-item echt openen (detailvenster): agenda op die dag + Timeline opent het item zelf
+    let open = null
+    if (view === 'event' && p.id) {
+      open = liveKey(p.id, p.item_type) || []
+      if (!p.date) {
+        const raw = String(p.id).replace(/^(event|task):/, '')
+        const ext = raw.startsWith('feed:') || raw.startsWith('external:')
+        const { data } = await supabase.from(ext ? 'external_calendar_events' : 'calendar_events').select('start_time').eq('id', raw.replace(/^(feed|external):/, '')).maybeSingle()
+        if (data?.start_time) p = { ...p, date: toISO(new Date(data.start_time)) }
+      }
+      view = 'agenda'
+    }
     if (view !== 'task') setDetailTask(null) // nieuwe weergave → vorig taakvenster dicht
     if (view === 'agenda') {
       const date = p.date || todayISO()
       const keys = [...(p.ids || []), ...(p.id ? [p.id] : [])].flatMap(x => liveKey(x, p.item_type) || [])
       useLiveStore.getState().setShow({
-        view: 'agenda', date, keys, types: p.type ? [p.type] : [], slot: p.slot || null, proposal: p.proposal || null, scroll_to: p.scroll_to || null,
+        view: 'agenda', date, keys, types: p.type ? [p.type] : [], slot: p.slot || null, proposal: p.proposal || null, scroll_to: p.scroll_to || null, open,
       })
       setAgendaJump({ date: new Date(date + 'T12:00'), highlightKey: null })
       handleSetActivePage('agenda')

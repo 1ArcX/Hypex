@@ -249,6 +249,21 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
   const [taskPatch, setTaskPatch] = useState({})
   useEffect(() => { setTaskPatch({}) }, [tasksIn])
   const tasks = useMemo(() => (Object.keys(taskPatch).length ? (tasksIn || []).map(t => taskPatch[t.id] ? { ...t, ...taskPatch[t.id] } : t) : tasksIn), [tasksIn, taskPatch])
+  // Hypex Live view 'event': het item ook echt openen (zelfde popup als een klik), zodra het geladen is
+  const liveOpenedRef = useRef(0)
+  useEffect(() => {
+    const want = liveShow?.view === 'agenda' && liveShow.open?.length ? liveShow : null
+    if (!want || liveOpenedRef.current === want.at || Date.now() - want.at > 15000) return
+    for (const k of want.open) {
+      if (k.startsWith('event:')) {
+        const ev = events.find(e => `event:${e.id}` === k)
+        if (ev) { liveOpenedRef.current = want.at; setTimeout(() => openEditEvent(ev), 350); return }
+      } else if (k.startsWith('task:')) {
+        const t = (tasks || []).find(x => `task:${x.id}` === k)
+        if (t) { liveOpenedRef.current = want.at; setTimeout(() => (onViewDetail ? onViewDetail(t) : onEditTask?.(t)), 350); return }
+      }
+    }
+  }, [liveShow?.at, events, tasks]) // eslint-disable-line react-hooks/exhaustive-deps
   const [modal, setModal] = useState(null)
   const [draft, setDraft] = useState(null) // live preview van ItemModal: { start, end, allDay, color, title, id }
   const draftOnDay = (d) => {
