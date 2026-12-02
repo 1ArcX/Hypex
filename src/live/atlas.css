@@ -53,7 +53,7 @@
 
 /* ── Island ── */
 .ah-island {
-  pointer-events: auto; position: relative; width: 178px; max-width: calc(100vw - 24px);
+  pointer-events: auto; position: relative; width: 222px; max-width: calc(100vw - 24px);
   background: var(--ah-glass); backdrop-filter: blur(26px) saturate(140%); -webkit-backdrop-filter: blur(26px) saturate(140%);
   border: 1px solid var(--ah-border); border-radius: 999px; overflow: hidden;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52), 0 0 0 1px color-mix(in srgb, var(--atlas) 10%, transparent), inset 0 1px 0 rgba(255, 250, 240, 0.09);
@@ -65,7 +65,7 @@
 }
 .ah-island[data-size="whisper"] { width: 326px; }
 .ah-island[data-size="expanded"] { width: 440px; border-radius: 26px; }
-.ah-root.at-mobile .ah-island[data-size="pill"] { width: 162px; }
+.ah-root.at-mobile .ah-island[data-size="pill"] { width: 206px; }
 .ah-root.at-mobile .ah-island[data-size="whisper"] { width: 310px; }
 .ah-root.at-mobile .ah-island[data-size="expanded"] { width: min(360px, calc(100vw - 24px)); border-radius: 24px; }
 
