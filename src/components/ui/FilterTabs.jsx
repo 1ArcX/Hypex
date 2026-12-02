@@ -41,7 +41,6 @@ export function FilterTabs({ items, value, onChange, variant = 'pills', label, w
               border: segmented ? 'none' : `1px solid ${active ? 'transparent' : 'var(--c-border)'}`,
               background: active ? (segmented ? 'var(--c-surface-3)' : 'var(--accent)') : segmented ? 'transparent' : 'var(--c-surface)',
               color: active ? (segmented ? 'var(--c-text)' : 'var(--on-accent)') : 'var(--c-text-2)',
-              transition: 'background var(--t-fast) ease, color var(--t-fast) ease',
             }}>
             {it.label}
             {it.count != null && (

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { AlertTriangle, CalendarClock, Check, Database, LineChart, Newspaper, Target, TrendingUp, X } from 'lucide-react'
 import { Card, CardHeader, EmptyState, FilterTabs, KpiTile, Pill, ProgressBar } from '../components/ui'
 import { todayISO } from '../utils/recurrence'
-import { useTrading, accountStatus, filterNews, mondayOf, addDays, net, r2 } from './useTrading'
+import { useTrading, accountStatus, filterNews, groupNews, mondayOf, addDays, net, r2 } from './useTrading'
 import './trading.css'
 
 // Hypex Trading (alleen admin): challenge-voortgang, journal, weekly outlook en nieuws.
@@ -18,6 +18,9 @@ const TAB_KEY = 'trading_tab'
 const WINDOW_LABEL = { us: 'US-venster', london: 'London', ander: 'Buiten venster' }
 const DAY = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za']
 const usd = (n) => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const shortDate = (ds) => new Date(ds + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }).replace('.', '')
+const signR = (R) => `${R > 0 ? '+' : ''}${String(R).replace('.', ',')}R`
+const rTone = (n) => (n > 0 ? 'success' : n < 0 ? 'danger' : 'neutral')
 const dayLabel = (ds, today) => ds === today ? 'Vandaag' : ds === addDays(today, 1) ? 'Morgen' : `${DAY[new Date(ds + 'T12:00').getDay()]} ${new Date(ds + 'T12:00').getDate()}/${new Date(ds + 'T12:00').getMonth() + 1}`
 
 export default function TradingPage({ userId }) {
@@ -53,16 +56,23 @@ function Overview({ account, st, trades, news, outlooks, today }) {
   const closed = wk.filter(x => x.status === 'closed')
   const R = r2(closed.reduce((s, x) => s + Number(x.result_r || 0), 0))
   const withRule = closed.filter(x => x.rules_followed != null)
-  const nextRed = news.find(n => n.red && n.at > Date.now())
+  const nextRed = groupNews(news).find(n => n.red && n.at > Date.now())
   const outlook = outlooks.find(o => o.week === week)
   const open = trades.filter(x => x.status === 'open')
   const alerts = []
   if (open.some(x => /EURUSD/.test(x.instrument)) && open.some(x => /GBPUSD/.test(x.instrument))) alerts.push('EURUSD en GBPUSD tegelijk open = 2% op één idee')
   if (trades.filter(x => x.date === today && x.status !== 'skipped').length > st.rules.max_trades_day) alerts.push('Meer dan 1 trade vandaag — overtraden?')
-  if (st.sinceLast != null && st.sinceLast >= st.rules.inactivity_days - 5) alerts.push(`${st.sinceLast} dagen geen trade gesloten (30-dagenregel)`)
+  // Inactiviteit (Funding Pips): elke 30 dagen een trade volledig sluiten; amber < 10 dagen, rood < 5
+  const inact = st.daysLeft == null ? null : st.daysLeft < 5 ? 'danger' : st.daysLeft < 10 ? 'warning' : 'neutral'
   return (
     <>
       {alerts.map(a => <div key={a} className="tr-alert"><AlertTriangle size={14} aria-hidden="true" />{a}</div>)}
+      {inact && (
+        <div className={`tr-inact is-${inact}`} role={inact === 'neutral' ? undefined : 'alert'}>
+          <b>Inactiviteit: {st.daysLeft > 0 ? `nog ${st.daysLeft} ${st.daysLeft === 1 ? 'dag' : 'dagen'}` : st.daysLeft === 0 ? 'vandaag de laatste dag' : `${-st.daysLeft} dagen over de grens`} (vóór {shortDate(st.deadline)})</b>
+          {inact !== 'neutral' && <span>Sluit vóór {shortDate(st.deadline)} een trade volgens je plan; forceer geen slechte setup — een kleine trade met een echte setup is genoeg.</span>}
+        </div>
+      )}
       <Card glow="accent">
         <CardHeader icon={Target} title={`${account.label} · fase ${account.phase}`} action={<span className="t-meta tnum">balans {usd(st.balance)}</span>} />
         {st.target != null && (
@@ -77,21 +87,21 @@ function Overview({ account, st, trades, news, outlooks, today }) {
         <div className="tr-stats">
           <div><span>Dagverlies-ruimte</span><b className="tnum">{usd(st.dailyRoom)}</b></div>
           <div><span>Tot maxverlies</span><b className="tnum">{usd(st.maxRoom)}</b><small>bodem {usd(st.floor)}</small></div>
-          <div><span>Handelsdagen</span><b className="tnum">{st.days}/{st.rules.min_days}</b></div>
+          <div><span>Handelsdagen</span><b className="tnum">{st.days}/{st.rules.min_days}{st.days >= st.rules.min_days && <Check size={13} className="tr-ok" aria-label="minimum gehaald" />}</b>{st.days >= st.rules.min_days && <small>minimum gehaald</small>}</div>
           <div><span>Laatste trade</span><b className="tnum">{st.sinceLast == null ? '—' : st.sinceLast === 0 ? 'vandaag' : `${st.sinceLast} d geleden`}</b></div>
         </div>
         {account.balance_date && <p className="t-meta" style={{ margin: '10px 0 0' }}>Balans bijgewerkt op {account.balance_date}. Geef Atlas je MT5-balans door als die afwijkt.</p>}
       </Card>
       <div className="tr-tiles">
         <KpiTile icon={LineChart} value={closed.length} label="Trades deze week" sub="richtlijn 0–3" />
-        <KpiTile icon={TrendingUp} value={`${R >= 0 ? '+' : ''}${R}R`} label="Resultaat week" tone={R < 0 ? 'danger' : 'success'} dimWhenZero={false} />
+        <KpiTile icon={TrendingUp} value={signR(R)} label="Resultaat week" tone={rTone(R)} dimWhenZero={false} />
         <KpiTile icon={Check} value={withRule.length ? `${Math.round(withRule.filter(x => x.rules_followed).length / withRule.length * 100)}%` : '—'} label="Regels gevolgd" dimWhenZero={false} />
-        <KpiTile icon={CalendarClock} value={outlook ? (outlook.pair || '✓') : '—'} label={outlook ? 'Outlook deze week' : 'Outlook nog maken'} tone={outlook ? 'accent' : 'warning'} dimWhenZero={false} />
+        <KpiTile icon={CalendarClock} value={outlook ? (outlook.pair || '✓') : '—'} label={outlook ? 'Outlook deze week' : 'Outlook maken'} tone={outlook ? 'accent' : 'warning'} dimWhenZero={false} />
       </div>
       <Card>
         <CardHeader icon={Newspaper} title="Eerstvolgende rode nieuws" />
         {nextRed ? (
-          <p style={{ margin: 0, fontSize: 14 }}><b>{dayLabel(nextRed.day, today)} {nextRed.time}</b> · {nextRed.cur} {nextRed.title}{nextRed.inWin && <Pill tone="warning" style={{ marginLeft: 6 }}>in venster</Pill>}
+          <p style={{ margin: 0, fontSize: 14 }}><b>{dayLabel(nextRed.day, today)} {nextRed.time}</b> · {nextRed.cur} {nextRed.label}{nextRed.inWin && <> · <Pill tone="warning">in venster</Pill></>}
             <span className="t-meta" style={{ display: 'block', marginTop: 4 }}>Geen instap ervoor; erna pas na een M15-close.</span></p>
         ) : <p className="t-meta" style={{ margin: 0 }}>Geen rood nieuws meer deze week.</p>}
       </Card>
@@ -108,10 +118,15 @@ function Journal({ trades, today, onSave }) {
   }, [trades])
   if (!trades.length) return <Card><EmptyState icon={LineChart} title="Nog geen trades" text="Vertel Atlas je trade (of een overgeslagen setup); hij zet hem hier in de journal." /></Card>
   return byWeek.map(([w, list]) => {
-    const R = r2(list.filter(x => x.status === 'closed').reduce((s, x) => s + Number(x.result_r || 0), 0))
+    const closed = list.filter(x => x.status === 'closed')
+    const R = r2(closed.reduce((s, x) => s + Number(x.result_r || 0), 0))
+    const usdSum = r2(closed.reduce((s, x) => s + net(x), 0))
+    const plannedN = closed.filter(x => x.planned !== false).reduce((s, x) => s + (x.positions || 1), 0)
+    const unplannedN = closed.filter(x => x.planned === false).reduce((s, x) => s + (x.positions || 1), 0)
+    const counts = [plannedN && `${plannedN} ${plannedN === 1 ? 'geplande positie' : 'geplande posities'}`, unplannedN && `${unplannedN} ongepland`].filter(Boolean).join(' · ')
     return (
       <Card key={w}>
-        <CardHeader title={`Week van ${dayLabel(w, today)}`} action={<span className="t-meta tnum">{R >= 0 ? '+' : ''}{R}R</span>} />
+        <CardHeader title={`Week van ${dayLabel(w, today)}`} action={closed.length ? <span className="t-meta tnum">{counts} · <span className={`tr-num ${rTone(usdSum)}`}>{usdSum > 0 ? '+' : ''}{usd(usdSum)}</span>{R ? ` · ${signR(R)}` : ''}</span> : null} />
         <div className="tr-list">
           {list.map(x => <TradeRow key={x.id} t={x} open={open === x.id} onToggle={() => setOpen(open === x.id ? null : x.id)} onSave={onSave} today={today} />)}
         </div>
@@ -121,16 +136,21 @@ function Journal({ trades, today, onSave }) {
 }
 
 function TradeRow({ t, open, onToggle, onSave, today }) {
-  const res = t.status === 'closed' ? Number(t.result_r ?? 0) : null
-  const tone = t.status === 'skipped' ? 'neutral' : res == null ? 'accent' : res > 0 ? 'success' : res < 0 ? 'danger' : 'neutral'
+  const closed = t.status === 'closed'
+  const res = closed && t.result_r != null ? Number(t.result_r) : null
+  const money = closed && t.pnl != null ? net(t) : null
+  const tone = !closed ? (t.status === 'skipped' ? 'neutral' : 'accent') : rTone(res ?? money ?? 0)
+  const resText = [res != null && `${t.r_approx ? '≈' : ''}${signR(res)}`, money != null && `${money > 0 ? '+' : ''}${usd(money)}`].filter(Boolean).join(' · ') || 'gesloten'
   return (
     <div className={`tr-row${open ? ' is-open' : ''}`}>
       <button type="button" className="tr-row-main" onClick={onToggle} aria-expanded={open}>
         <span className={`tr-dir ${t.direction || ''}`}>{t.direction === 'short' ? '↓' : t.direction === 'long' ? '↑' : '•'}</span>
-        <span className="tr-row-title">{t.instrument}<small>{dayLabel(t.date, today)}{t.entry_time ? ` ${t.entry_time}` : ''}{t.window ? ` · ${WINDOW_LABEL[t.window] || t.window}` : ''}</small></span>
+        <span className="tr-row-title">{t.instrument}{t.positions > 1 ? ` · ${t.positions} trades` : ''}<small>{dayLabel(t.date, today)}{t.entry_time ? ` ${t.entry_time}` : ''}{t.close_time ? `${t.entry_time ? '–' : ' sluit '}${t.close_time}` : ''}{t.window ? ` · ${WINDOW_LABEL[t.window] || t.window}` : ''}</small></span>
         {t.monday && <Pill tone="neutral">maandag</Pill>}
+        {t.planned === false && <Pill tone="danger">ongepland</Pill>}
+        {(t.tags || []).includes('plan') && <Pill tone="neutral">plan</Pill>}
         {t.rules_followed === false && <Pill tone="danger">regel gebroken</Pill>}
-        <Pill tone={tone}>{t.status === 'skipped' ? 'overgeslagen' : t.status === 'open' ? 'open' : `${res > 0 ? '+' : ''}${res}R${t.pnl != null ? ` · ${usd(net(t))}` : ''}`}</Pill>
+        <Pill tone={tone}>{t.status === 'skipped' ? 'overgeslagen' : t.status === 'open' ? 'open' : resText}</Pill>
       </button>
       {open && <TradeDetail t={t} onSave={onSave} />}
     </div>
@@ -142,10 +162,15 @@ function TradeDetail({ t, onSave }) {
   const facts = [
     ['Bias', [t.bias_week && `week ${t.bias_week}`, t.bias_day && `dag ${t.bias_day}`].filter(Boolean).join(' · ')],
     ['Model', [t.model, t.timeframe].filter(Boolean).join(' · ')], ['Trigger', t.trigger],
-    ['Checklist', [t.sweep && 'sweep', t.mss && 'MSS', t.fvg && 'FVG'].filter(Boolean).join(' · ')],
+    ['Checklist', [['sweep', t.sweep], ['close back', t.close_back], ['displacement', t.displacement], ['MSS', t.mss], ['FVG', t.fvg]].filter(([, v]) => v != null).map(([k, v]) => `${k} ${v ? '✓' : '✗'}`).join(' · ')],
+    ['Gepland', t.planned == null ? null : t.planned ? 'ja' : 'nee'],
     ['Instap / stop / target', [t.entry, t.stop, t.target].some(v => v != null) ? `${t.entry ?? '—'} / ${t.stop ?? '—'} / ${t.target ?? '—'}` : null],
+    ['Uitstap', t.exit != null ? `${t.exit}${t.close_time ? ` om ${t.close_time}` : ''}` : t.close_time ? `om ${t.close_time}` : null],
+    ['Commissie', t.commission != null ? usd(Number(t.commission)) : null],
+    ['Labels', (t.tags || []).join(', ')],
     ['Pips · RR · risico · lots', [t.stop_pips != null && `${t.stop_pips} pips`, t.rr != null && `${t.rr}R`, t.risk_pct != null && `${t.risk_pct}%`, t.lots != null && `${t.lots} lots`].filter(Boolean).join(' · ')],
     ['Exit', t.exit_reason], ['Beheer', t.management], ['Regels niet gevolgd', (t.rules_broken || []).join(', ')], ['Daarna (overgeslagen)', t.after_note],
+    ['R', t.r_approx && t.result_r != null ? `≈ ${t.result_r} (schatting)` : null],
   ].filter(([, v]) => v)
   const save = () => onSave(t, {
     status: d.status, result_r: d.result_r === '' ? null : Number(d.result_r), pnl: d.pnl === '' ? null : Number(d.pnl),
@@ -247,8 +272,8 @@ function News({ news, today }) {
                 <span className="tnum tr-news-time">{n.time}</span>
                 <span className={`tr-imp ${n.red ? 'red' : 'orange'}`} aria-label={n.red ? 'hoge impact' : 'middel'} />
                 <span className="tr-news-cur">{n.cur}</span>
-                <span className="tr-news-title">{n.title}{(n.forecast || n.previous) && <small>{n.forecast ? `verw. ${n.forecast}` : ''}{n.previous ? ` · vorige ${n.previous}` : ''}</small>}</span>
-                {n.inWin && <Pill tone="warning">venster</Pill>}
+                <span className="tr-news-title">{n.title}{(n.forecast || n.previous || n.actual) && <small>{[n.actual && n.at < Date.now() && `werkelijk ${n.actual}`, n.forecast && `verw. ${n.forecast}`, n.previous && `vorige ${n.previous}`].filter(Boolean).join(' · ')}</small>}</span>
+                {n.inWin && <Pill tone="warning">in venster</Pill>}
               </div>
             ))}
           </div>

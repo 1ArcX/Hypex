@@ -24,7 +24,11 @@ const TRADE_PROPS = {
   entry: num('Instapprijs'), stop: num('Stop'), target: num('Target'), risk_pct: num('Risico in % (standaard 1)'), lots: num('Gebruikte lots'),
   status: str('open, closed of skipped (overgeslagen setup)', { enum: ['open', 'closed', 'skipped'] }),
   result_r: num('Resultaat in R'), pnl: num('Resultaat in $ (netto vóór commissie)'), commission: num('Commissie in $'),
-  exit_reason: str('Reden van exit'), management: str('Wat je onderweg aan de trade deed'),
+  exit_reason: str('Reden van exit: target, stop, BE, handmatig of tijd'), management: str('Wat je onderweg aan de trade deed'),
+  exit: num('Uitstapprijs'), close_time: str('Sluittijd HH:MM (NL-tijd)'), close_date: str('Sluitdatum YYYY-MM-DD als die anders is dan date'),
+  window: str('Venster als er geen instaptijd is: london (09:00–14:30), us (14:30–17:30) of ander', { enum: ['london', 'us', 'ander'] }),
+  planned: bool('Vooraf gepland (level/outlook genoteerd)'), tags: { type: 'array', items: { type: 'string' }, description: 'Labels, bv. unplanned, cpi, runner, plan' },
+  close_back: bool('Close back na de sweep'), displacement: bool('Displacement gezien'), positions: num('Aantal posities als dit één sessie-entry is'), r_approx: bool('R is een schatting'),
   rules_followed: bool('Regels gevolgd'), rules_broken: { type: 'array', items: { type: 'string' }, description: 'Welke regels niet' },
   feeling: str('Gevoel: rustig, gehaast, na een verlies…'), lesson: str('Wat je leerde'), shot_before: str('Screenshot-link vóór'), shot_after: str('Screenshot-link na'),
   after_note: str('Bij overgeslagen setup: wat prijs daarna deed'),
@@ -64,7 +68,21 @@ const INSTRUCTIONS = 'Trading (Hypex Trading): Fachri tradet EURUSD/GBPUSD (rich
 // ── helpers ──────────────────────────────────────────────────────────────────
 const pipSize = (inst) => (/JPY/i.test(inst || '') ? 0.01 : /XAU/i.test(inst || '') ? 0.1 : 0.0001)
 const lotsFor = (balance, riskPct, pips) => (pips > 0 ? Math.floor((balance * riskPct / 100) / (pips * 10) * 100) / 100 : null)
-const windowOf = (hm) => (!hm ? null : hm >= '14:30' && hm <= '17:30' ? 'us' : hm >= '08:00' && hm < '11:30' ? 'london' : 'ander')
+// Vensters (NL-tijd): London 09:00–14:30, US 14:30–17:30 (grenzen inclusief), anders 'ander'
+const windowOf = (hm) => (!hm ? null : hm >= '14:30' && hm <= '17:30' ? 'us' : hm >= '09:00' && hm < '14:30' ? 'london' : 'ander')
+const closeDay = (t) => t.close_date || t.date
+// Nieuws op hetzelfde moment samen, belangrijkste voorop: NFP > CPI > FOMC-rentebesluit > PPI > Retail Sales > rest
+const NEWS_PRIO = [/non-farm/i, /\bCPI\b/i, /federal funds rate|fomc/i, /\bPPI\b/i, /retail sales/i]
+const newsPrio = (title) => { const i = NEWS_PRIO.findIndex(re => re.test(title || '')); return i < 0 ? NEWS_PRIO.length : i }
+const newsShort = (title) => (/non-farm employment change/i.test(title || '') ? 'NFP' : title)
+function groupNews(list) {
+  const g = new Map()
+  for (const n of list) { const k = `${n.at}|${n.cur}`; if (!g.has(k)) g.set(k, []); g.get(k).push(n) }
+  return [...g.values()].map(items => {
+    const sorted = [...items].sort((a, b) => newsPrio(a.title) - newsPrio(b.title))
+    return { ...sorted[0], title: sorted.map(x => newsShort(x.title)).join(' + '), impact: sorted.some(x => x.impact === 'rood') ? 'rood' : 'oranje', ...(sorted.some(x => x.in_venster) ? { in_venster: true } : {}) }
+  }).sort((a, b) => a.at - b.at)
+}
 const net = (t) => (t && t.status === 'closed' ? Number(t.pnl || 0) - Number(t.commission || 0) : 0)
 const weekOf = (day) => H.mondayOf(day)
 
@@ -102,17 +120,17 @@ function filterNews(list, win = DEFAULT_RULES.window) {
     const high = e.impact === 'High', med = e.impact === 'Medium'
     if (!high && !(med && inWin)) continue
     out.push({ day, time, at: +at, cur: e.country, title: e.title, impact: high ? 'rood' : 'oranje', ...(inWin ? { in_venster: true } : {}),
-      ...(e.forecast ? { forecast: e.forecast } : {}), ...(e.previous ? { previous: e.previous } : {}) })
+      ...(e.forecast ? { forecast: e.forecast } : {}), ...(e.previous ? { previous: e.previous } : {}), ...(e.actual ? { actual: e.actual } : {}) })
   }
   return out.sort((a, b) => a.at - b.at)
 }
-const slimNews = (n) => ({ day: n.day, time: n.time, cur: n.cur, title: n.title, impact: n.impact, ...(n.in_venster ? { in_venster: true } : {}), ...(n.forecast ? { forecast: n.forecast } : {}), ...(n.previous ? { previous: n.previous } : {}) })
+const slimNews = (n) => ({ day: n.day, time: n.time, cur: n.cur, title: n.title, impact: n.impact, ...(n.in_venster ? { in_venster: true } : {}), ...(n.forecast ? { forecast: n.forecast } : {}), ...(n.previous ? { previous: n.previous } : {}), ...(n.actual ? { actual: n.actual } : {}) })
 
 async function accountStatus(sb, uid, a) {
   const today = H.todayLocal()
-  const { data: trades } = await sb.from('trades').select('id, date, instrument, status, pnl, commission, result_r, rules_followed').eq('user_id', uid).eq('account_id', a.id).order('date')
+  const { data: trades } = await sb.from('trades').select('id, date, close_date, instrument, status, pnl, commission, result_r, rules_followed, planned, positions').eq('user_id', uid).eq('account_id', a.id).order('date')
   const closed = (trades || []).filter(t => t.status === 'closed')
-  const phaseTrades = closed.filter(t => !a.phase_started || t.date >= a.phase_started)
+  const phaseTrades = closed.filter(t => !a.phase_started || closeDay(t) >= a.phase_started)
   const targetPct = String(a.phase) === '2' ? a.rules.phase2_target_pct : a.rules.target_pct
   const target = a.kind === 'challenge' ? r2(a.start_balance * targetPct / 100) : null
   const profit = r2(a.balance - a.start_balance)
@@ -120,18 +138,22 @@ async function accountStatus(sb, uid, a) {
   const dayStart = a.balance - todayNet
   const dailyLimit = r2(dayStart * a.rules.daily_loss_pct / 100)
   const floor = r2(a.start_balance * (1 - a.rules.max_loss_pct / 100))
-  const last = closed.length ? closed[closed.length - 1].date : a.balance_date
+  // Laatste gesloten trade uit de journal; Funding Pips: elke 30 kalenderdagen een trade volledig sluiten (open telt niet)
+  const last = closed.reduce((m, t) => (closeDay(t) > m ? closeDay(t) : m), '') || null
   const sinceLast = last ? H.daysBetween(last, today) : null
+  const deadline = last ? H.addDays(last, a.rules.inactivity_days) : null
+  const daysLeft = deadline ? H.daysBetween(today, deadline) : null
+  const days = new Set(phaseTrades.map(closeDay)).size
   return {
     trades: trades || [],
     status: {
       label: a.label, kind: a.kind, fase: a.phase, balans: r2(a.balance), ...(a.balance_date ? { balans_van: a.balance_date } : {}),
       ...(target ? { fase_doel: `+$${target} (${targetPct}%)`, voortgang: `${profit >= 0 ? '+' : ''}$${profit} van $${target} (${Math.round(Math.max(0, profit) / target * 100)}%)`, nog_nodig: r2(Math.max(0, target - profit)) } : { winst: profit }),
       dagverlies_ruimte: r2(dailyLimit + Math.min(0, todayNet)), maxverlies_ruimte: r2(a.balance - floor), bodem: floor,
-      handelsdagen: `${new Set(phaseTrades.map(t => t.date)).size}/${a.rules.min_days}`,
-      ...(sinceLast !== null ? { dagen_sinds_laatste_trade: sinceLast } : {}),
+      handelsdagen: `${days}/${a.rules.min_days}${days >= a.rules.min_days ? ' (minimum gehaald)' : ''}`,
+      ...(last ? { laatste_trade_gesloten: last, dagen_sinds_laatste_trade: sinceLast, inactiviteit: `nog ${daysLeft} dagen (vóór ${deadline})` } : {}),
     },
-    sinceLast,
+    sinceLast, deadline, daysLeft,
   }
 }
 
@@ -153,19 +175,19 @@ async function signals(sb, uid) {
   let a
   try { a = await account(sb, uid) } catch { return { signals: out } }
   const today = H.todayLocal(), dow = H.dow(today)
-  const [{ status, sinceLast }, news, outlookR, p] = await Promise.all([
+  const [{ status, deadline, daysLeft }, news, outlookR, p] = await Promise.all([
     accountStatus(sb, uid, a), loadNews(sb).then(l => filterNews(l, a.rules.window)).catch(() => []),
     sb.from('trading_outlooks').select('week, scenarios, score').eq('user_id', uid).in('week', [weekOf(today), H.addDays(weekOf(today), 7)]),
     porsche(sb, uid).catch(() => null),
   ])
-  const todayNews = news.filter(n => n.day === today && n.impact === 'rood')
+  const todayNews = groupNews(news.filter(n => n.day === today)).filter(n => n.impact === 'rood')
   if (todayNews.length) out.push({ s: `Rood nieuws vandaag: ${todayNews.map(n => `${n.time} ${n.cur} ${n.title}${n.in_venster ? ' (in venster)' : ''}`).join('; ')} — geen instap ervoor, erna pas na M15-close`, area: 'trading' })
   const outlooks = outlookR.data || []
   const nextWeek = dow === 0 || dow === 6 ? H.addDays(weekOf(today), 7) : weekOf(today)
   if ((dow === 0 || dow === 1) && !outlooks.some(o => o.week === nextWeek)) out.push({ s: 'Weekly outlook voor deze week nog niet gemaakt', area: 'trading' })
   const cur = outlooks.find(o => o.week === weekOf(today))
   if ((dow === 5 || dow === 6) && cur && cur.score == null) out.push({ s: 'Outlook van deze week nog niet gescoord', area: 'trading' })
-  if (sinceLast !== null && sinceLast >= a.rules.inactivity_days - 5) out.push({ s: `${sinceLast} dagen geen trade gesloten — 30-dagenregel van de challenge`, area: 'trading' })
+  if (daysLeft !== null && daysLeft < 10) out.push({ s: `Inactiviteit challenge: nog ${daysLeft} dagen (vóór ${deadline}). Sluit vóór die datum een trade volgens je plan; forceer geen slechte setup — een kleine trade met een echte setup is genoeg (noem nooit een specifieke trade)`, area: 'trading' })
   return { signals: out, trading: `${status.label} fase ${status.fase}: ${status.voortgang || `winst $${status.winst}`}`, porsche: p ? `€${p.stand.toLocaleString('nl-NL')} van €${p.target.toLocaleString('nl-NL')} (${p.model})${p.stand ? '' : ' · eerste stap: funded halen en payouts, business starten'}` : null }
 }
 
@@ -174,7 +196,7 @@ async function callTool(sb, uid, name, args = {}) {
   const today = H.todayLocal()
 
   if (name === 'get_news') {
-    const list = filterNews(await loadNews(sb))
+    const list = groupNews(filterNews(await loadNews(sb)))
     const until = args.days ? H.addDays(today, Math.max(1, Math.round(args.days)) - 1) : H.addDays(weekOf(today), 6)
     return { news: list.filter(n => n.day >= today && n.day <= until).map(slimNews), regel: 'Geen nieuwe instap vóór rood nieuws; erna pas na een M15-close. Funding Pips: niet op nieuws traden.' }
   }
@@ -199,7 +221,7 @@ async function callTool(sb, uid, name, args = {}) {
   }
 
   if (name === 'get_trading') {
-    const [{ status, trades }, news, outlookR] = await Promise.all([
+    const [{ status, trades, daysLeft, deadline }, news, outlookR] = await Promise.all([
       accountStatus(sb, uid, a), loadNews(sb).then(l => filterNews(l, a.rules.window)),
       sb.from('trading_outlooks').select('*').eq('user_id', uid).eq('week', weekOf(today)).maybeSingle(),
     ])
@@ -211,13 +233,14 @@ async function callTool(sb, uid, name, args = {}) {
     if (todayCount > a.rules.max_trades_day) alerts.push(`${todayCount} trades vandaag (max ${a.rules.max_trades_day}) — overtraden`)
     if (open.some(t => /EURUSD/i.test(t.instrument)) && open.some(t => /GBPUSD/i.test(t.instrument))) alerts.push('EURUSD en GBPUSD tegelijk open = 2% op één idee')
     if (closedWk.length > 3) alerts.push(`${closedWk.length} trades deze week (richtlijn 0–3)`)
+    if (daysLeft !== null && daysLeft < 10) alerts.push(`Inactiviteit: nog ${daysLeft} dagen (vóór ${deadline}) — sluit een trade volgens je plan, forceer geen slechte setup`)
     const o = outlookR.data
     return {
       ...(alerts.length ? { alerts } : {}), account: status,
       deze_week: { trades: closedWk.length, R: r2(closedWk.reduce((s, t) => s + Number(t.result_r || 0), 0)), pnl: r2(closedWk.reduce((s, t) => s + net(t), 0)), open: open.length, overgeslagen: wk.filter(t => t.status === 'skipped').length },
       ...(o ? { outlook: { week: o.week, pair: o.pair, dxy_close: o.dxy_close, primary_draw: o.primary_draw, secondary_draw: o.secondary_draw, scenarios: o.scenarios, ...(o.score != null ? { score: o.score } : {}) } } : { outlook: 'nog niet gemaakt' }),
-      nieuws_vandaag: news.filter(n => n.day === today).map(slimNews),
-      nieuws_week: news.filter(n => n.day > today && n.day <= H.addDays(weekOf(today), 6) && n.impact === 'rood').map(slimNews),
+      nieuws_vandaag: groupNews(news.filter(n => n.day === today)).map(slimNews),
+      nieuws_week: groupNews(news.filter(n => n.day > today && n.day <= H.addDays(weekOf(today), 6))).filter(n => n.impact === 'rood').map(slimNews),
     }
   }
 
@@ -230,10 +253,14 @@ async function callTool(sb, uid, name, args = {}) {
     }
     const f = {}
     const FIELDS = ['date', 'instrument', 'direction', 'entry_time', 'timeframe', 'model', 'bias_week', 'bias_day', 'trigger', 'sweep', 'mss', 'fvg', 'entry', 'stop', 'target', 'risk_pct', 'lots',
-      'status', 'result_r', 'pnl', 'commission', 'exit_reason', 'management', 'rules_followed', 'rules_broken', 'feeling', 'lesson', 'shot_before', 'shot_after', 'after_note']
+      'status', 'result_r', 'pnl', 'commission', 'exit_reason', 'management', 'rules_followed', 'rules_broken', 'feeling', 'lesson', 'shot_before', 'shot_after', 'after_note',
+      'exit', 'close_time', 'close_date', 'window', 'planned', 'tags', 'close_back', 'displacement', 'positions', 'r_approx']
     for (const k of FIELDS) if (args[k] !== undefined) f[k] = args[k]
     if (f.date !== undefined) H.optDate(f.date, 'date')
     if (f.entry_time !== undefined && f.entry_time) H.optHM(f.entry_time, 'entry_time')
+    if (f.close_time) H.optHM(f.close_time, 'close_time')
+    if (f.close_date) H.optDate(f.close_date, 'close_date')
+    if (f.window !== undefined && f.window && !['london', 'us', 'ander'].includes(f.window)) throw new Error('window moet london, us of ander zijn')
     if (f.instrument) f.instrument = String(f.instrument).toUpperCase().replace(/[^A-Z0-9]/g, '')
     const m = { ...(orig || {}), ...f }
     if (!orig) { H.need(m.instrument, 'instrument is verplicht'); m.date = m.date || today; f.date = m.date }
@@ -313,8 +340,10 @@ async function callTool(sb, uid, name, args = {}) {
         pnl: r2(closed.reduce((s, t) => s + net(t), 0)), per_venster: grp(t => t.window), maandag: grp(t => (t.monday ? 'maandag' : 'rest')),
         ...(withRule.length ? { regels_gevolgd: Math.round(withRule.filter(t => t.rules_followed).length / withRule.length * 100) + '%' } : {}),
         overgeslagen: rows.filter(t => t.status === 'skipped').length,
+        gepland: { posities: closed.filter(t => t.planned !== false).reduce((s, t) => s + (t.positions || 1), 0), pnl: r2(closed.filter(t => t.planned !== false).reduce((s, t) => s + net(t), 0)) },
+        ongepland: { posities: closed.filter(t => t.planned === false).reduce((s, t) => s + (t.positions || 1), 0), pnl: r2(closed.filter(t => t.planned === false).reduce((s, t) => s + net(t), 0)) },
       },
-      trades: rows.map(t => ({ id: t.id, date: t.date, instrument: t.instrument, direction: t.direction, status: t.status, ...(t.window ? { window: t.window } : {}), ...(t.result_r != null ? { R: Number(t.result_r) } : {}), ...(t.pnl != null ? { pnl: Number(t.pnl) } : {}), ...(t.monday ? { monday: true } : {}), ...(t.rules_followed === false ? { regels_gebroken: t.rules_broken || true } : {}), ...(t.lesson ? { lesson: t.lesson } : {}), ...(t.after_note ? { after_note: t.after_note } : {}) })),
+      trades: rows.map(t => ({ id: t.id, date: t.date, instrument: t.instrument, direction: t.direction, status: t.status, ...(t.window ? { window: t.window } : {}), ...(t.result_r != null ? { R: Number(t.result_r) } : {}), ...(t.pnl != null ? { pnl: Number(t.pnl) } : {}), ...(t.monday ? { monday: true } : {}), ...(t.planned === false ? { ongepland: true } : {}), ...(t.positions > 1 ? { posities: t.positions } : {}), ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.close_time ? { close_time: t.close_time } : {}), ...(t.rules_followed === false ? { regels_gebroken: t.rules_broken || true } : {}), ...(t.lesson ? { lesson: t.lesson } : {}), ...(t.after_note ? { after_note: t.after_note } : {}) })),
     }
   }
 
@@ -361,4 +390,4 @@ async function callTool(sb, uid, name, args = {}) {
   throw new Error(`Onbekende tool: ${name}`)
 }
 
-module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, signals, porsche, filterNews, loadNews, _t: { lotsFor, windowOf, filterNews } }
+module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, signals, porsche, filterNews, loadNews, _t: { lotsFor, windowOf, filterNews, groupNews } }
