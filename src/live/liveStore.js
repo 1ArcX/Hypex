@@ -35,12 +35,34 @@ export const useLiveStore = create((set, get) => ({
   },
   setShow: (show) => set({ show: { ...show, at: Date.now() } }),
   // ms = hoe lang de ondertitel blijft staan (Claude's schatting speak_s, anders ~2,5 woord/s van de tekst, minimaal 8 s)
-  addSub: (say, heard, speakS) => set(s => ({ subs: [{ at: Date.now(), say: say || '', heard: heard || '', ms: subDuration(say, speakS) }, ...s.subs].slice(0, 8) })),
+  addSub: (say, heard, speakS) => set(s => {
+    const at = Date.now()
+    const steps = s.show?.steps
+    // Oplichten synchroon met de spraak: koppel elke stap aan het woord in de ondertitel
+    const cue = say && steps?.length && at - (s.show.at || 0) < 10000 ? { subAt: at, showAt: s.show.at, steps: cueIndex(say, steps), active: [] } : s.cue
+    return { subs: [{ at, say: say || '', heard: heard || '', ms: subDuration(say, speakS) }, ...s.subs].slice(0, 8), cue }
+  }),
+  cue: null, // { subAt, showAt, steps: [{ keys, idx }], active: [keys] }
+  setCueActive: (active) => set(s => (s.cue && s.cue.active.join('|') !== active.join('|') ? { cue: { ...s.cue, active } } : {})),
   setTimerCmd: (cmd) => set({ timerCmd: cmd ? { ...cmd, at: Date.now() } : null }),
   // Kort oplichten van losse onderdelen: { area: 'taken'|'recap'|'note'|'geld', keys: [...], at }
   flash: null,
   setFlash: (area, keys, extra = {}) => set({ flash: { ...extra, area, keys: (keys || []).map(k => (typeof k === 'number' ? k : String(k))), at: Date.now() } }),
 }))
+
+const norm = (w) => String(w || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '')
+/** Per stap het woordnummer in say waar het woord (eerste deel) voor het eerst na de vorige stap staat. */
+export function cueIndex(say, steps) {
+  const words = String(say).trim().split(/\s+/).map(norm)
+  let from = 0
+  return steps.map(st => {
+    const target = norm(String(st.word || '').split(/\s+/)[0])
+    let idx = target ? words.findIndex((w, i) => i >= from && (w === target || (target.length >= 4 && w.startsWith(target)))) : -1
+    if (idx < 0) idx = from // niet gevonden: samen met de vorige stap
+    from = idx
+    return { keys: st.keys || [], idx }
+  })
+}
 
 /** Ondertitelduur: Claude's schatting (+3 s marge), anders het volledige antwoord aan ~3 woord/s + 3 s. */
 export function subDuration(say, speakS) {

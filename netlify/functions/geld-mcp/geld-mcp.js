@@ -261,7 +261,7 @@ const TOOLS = [
       group_by: { type: 'string', enum: ['counterparty'], description: 'Totalen per tegenpartij (winkel) i.p.v. losse transacties' },
       from: { type: 'string', description: 'Vanaf YYYY-MM-DD' }, to: { type: 'string', description: 'T/m YYYY-MM-DD' },
       limit: { type: 'number', description: 'Max. aantal (standaard 50, max 300)' } } }, annotations: { readOnlyHint: true } },
-  { name: 'sync_bank', description: 'Nieuwe ING-transacties en saldo\'s nu ophalen (anders gebeurt dat alleen als de app opent of om 06:00). get_bank_balances en list_bank_transactions doen dit zelf al als de laatste sync > 3 uur oud is. Max. één keer per uur, tenzij force (de bank staat maar een paar syncs per dag toe).',
+  { name: 'sync_bank', description: 'Nieuwe ING-transacties en saldo\'s nu ophalen (anders gebeurt dat alleen als de app opent of om 06:00). get_bank_balances en list_bank_transactions doen dit zelf al als de laatste sync > 1 uur oud is, get_context 's avonds ook. Zegt Fachri dat hij net iets betaalde of mist hij een transactie: roep dit zelf aan met force en haal daarna opnieuw op (wacht nooit tot hij de app ververst). Spaarzaam: de bank staat maar een paar syncs per dag toe.',
     inputSchema: { type: 'object', properties: { force: { type: 'boolean', description: 'Ook als er < 1 uur geleden al gesynct is' } } } },
   { name: 'set_bank_rule', description: 'Regel: afschrijvingen van een tegenpartij (winkel) voortaan in een vaste categorie zetten, bv. match "plus" → boodschappen (geldt voor elk filiaal: "PLUS Arnhem", "PLUS Utrecht"). Meerdere winkels tegelijk via matches. Zonder category: alle regels tonen. category null = regel verwijderen. apply_existing = ook bestaande, al toegevoegde uitgaven van die winkel omzetten (vanaf from). Vraag eerst bevestiging.',
     inputSchema: { type: 'object', properties: {
@@ -557,7 +557,7 @@ async function callToolInner(uid, name, args) {
   if (name === 'set_bank_rule') return setBankRule(uid, args)
   if (name === 'get_bank_balances' || name === 'list_bank_transactions') {
     // Verouderd? Eerst even bij de bank kijken (stil; een mislukte sync blokkeert het lezen niet)
-    await bankSync.syncForUser(uid, { maxAgeMs: 3 * 60 * 60 * 1000 }).catch(() => null)
+    await bankSync.syncForUser(uid, { maxAgeMs: 60 * 60 * 1000 }).catch(() => null)
   }
   if (name === 'get_bank_balances') return bankBalances(uid)
   if (name === 'list_bank_transactions') {
@@ -755,7 +755,8 @@ async function handleMessage(msg, opts = {}) {
         const out = r.result ? result : (compactOut(result, r.name, undefined, 0, 100) ?? { ok: true })
         // Regel vers houden midden in het gesprek (de standaard spraakregels willen eerst een zin zeggen)
         const sit = await atlas.situationLine(supabase, await userId()).catch(() => null)
-        const regel = sit ? `${VOICE_REMINDER} ${sit}` : VOICE_REMINDER
+        const H_ = planner.helpers, nowT = Date.now()
+        const regel = `Het is nu ${H_.WEEKDAYS[H_.dow(H_.todayLocal())]} ${H_.localHM(nowT)}. ${VOICE_REMINDER}${sit ? ` ${sit}` : ''}`
         return ok({ content: [{ type: 'text', text: JSON.stringify(Array.isArray(out) ? out : { ...out, regel }) }] })
       } catch (e) {
         return ok({ content: [{ type: 'text', text: `Fout: ${e.message}. Dit is NIET gelukt: zeg niet dat het gedaan is; probeer het opnieuw of vraag het Fachri.` }], isError: true })

@@ -76,4 +76,16 @@ export function resumePomodoro() {
   write({ running: true, endTime: Date.now() + s.remainingSeconds * 1000 })
 }
 
+/** Timer stoppen zonder dat de Focus-pagina open is (Atlas stop_focus): banner en andere tabs stoppen meteen. */
+export function stopPomodoro() {
+  const s = load()
+  if (!s) return
+  if (s.timerKind === 'stopwatch') write({ running: false, swAccum: 0, swStart: null, swFirstStart: null })
+  else {
+    const mode = s.mode || 'work'
+    const mins = mode === 'work' ? (s.workMins ?? 25) : mode === 'break' ? (s.breakMins ?? 5) : (s.longBreakMins ?? 15)
+    write({ running: false, endTime: null, remainingSeconds: mins * 60 })
+  }
+}
+
 export const fmtClock = (secs) => `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`

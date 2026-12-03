@@ -8,6 +8,7 @@ import WeatherWidget from '../components/WeatherWidget'
 import SpotifyWidget from '../components/SpotifyWidget'
 import GeldMiniWidget from '../components/dashboard/GeldMiniWidget'
 import TodayFocusCard from '../components/dashboard/TodayFocusCard'
+import BriefingCard from '../components/dashboard/BriefingCard'
 import WorkHoursCard, { useWorkHours } from '../components/dashboard/WorkHoursCard'
 import { useTodayItems, useNextEvent, useCurrentItem, useMinuteTick } from '../components/dashboard/useToday'
 import { Card, CardHeader, CardLink, ListRow, Pill, IconButton } from '../components/ui'
@@ -154,6 +155,8 @@ export default function DashboardPage({
             <WeatherWidget compact userId={userId} onRequestPwaInstall={onRequestPwaInstall} />
           </div>
         </header>
+
+        <BriefingCard userId={userId} />
 
         {/* ── Focus: Vandaag + Volgende ── */}
         <TodayFocusCard

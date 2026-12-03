@@ -643,9 +643,10 @@ export default function App() {
     if (view !== 'task') setDetailTask(null) // nieuwe weergave → vorig taakvenster dicht
     if (view === 'agenda') {
       const date = p.date || todayISO()
-      const keys = [...(p.ids || []), ...(p.id ? [p.id] : [])].flatMap(x => liveKey(x, p.item_type) || [])
+      const steps = Array.isArray(p.steps) && p.steps.length ? p.steps.map(st => ({ keys: (st.ids || []).flatMap(x => liveKey(x, p.item_type) || []), word: st.word || '' })) : null
+      const keys = [...(p.ids || []), ...(p.id ? [p.id] : [])].flatMap(x => liveKey(x, p.item_type) || []).concat(steps ? steps.flatMap(st => st.keys) : [])
       useLiveStore.getState().setShow({
-        view: 'agenda', date, keys, types: p.type ? [p.type] : [], slot: p.slot || null, proposal: p.proposal || null, scroll_to: p.scroll_to || null, open,
+        view: 'agenda', date, keys, steps, types: p.type ? [p.type] : [], slot: p.slot || null, proposal: p.proposal || null, scroll_to: p.scroll_to || null, open,
       })
       setAgendaJump({ date: new Date(date + 'T12:00'), highlightKey: null })
       handleSetActivePage('agenda')
@@ -699,6 +700,7 @@ export default function App() {
       else if (area === 'focus') import('./focus/store/focusStore').then(m => { const s = m.useFocusStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
       else if (area === 'recap') import('./recap/store/recapStore').then(m => { const s = m.useRecapStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
       else if (area === 'trading') window.dispatchEvent(new Event('refreshTrading'))
+      else if (area === 'life') window.dispatchEvent(new Event('refreshLife'))
       else if (area === 'geld') import('./geld/store/geldStore').then(m => m.useGeldStore.getState().refresh()).catch(() => {})
     },
     onShow: showLive,
@@ -720,6 +722,7 @@ export default function App() {
         return
       }
       // Focus aangepast (sessie, vak, onderwerp, datum, cijfer) → dat vak open met het onderdeel (of de sectie) opgelicht
+      if (c.area === 'life' && c.action !== 'deleted') { showLive({ view: 'recap', tab: 'Vandaag', section: ['Sport & eten'] }); return }
       if (c.area === 'focus') {
         const gone = c.action === 'deleted' && it.type === 'course'
         showLive({ view: 'focus', course: gone ? null : it.course, tab: gone || !it.course ? (it.type === 'session' ? 'Overzicht' : 'Vakken') : null,
@@ -913,13 +916,16 @@ export default function App() {
   useEffect(() => {
     const go = (url) => {
       try {
-        const page = new URL(url, window.location.origin).searchParams.get('page')
+        const q = new URL(url, window.location.origin).searchParams
+        const page = q.get('page')
         if (page && PAGE_NAMES[page]) handleSetActivePage(page)
+        const taskId = q.get('task')
+        if (taskId) supabase.from('tasks').select('*').eq('id', taskId).maybeSingle().then(({ data }) => { if (data) setDetailTask(data) })
       } catch {}
     }
     if (new URLSearchParams(window.location.search).get('page')) {
       go(window.location.href)
-      const u = new URL(window.location.href); u.searchParams.delete('page'); window.history.replaceState(null, '', u.pathname + u.search + u.hash)
+      const u = new URL(window.location.href); ['page', 'task', 'briefing'].forEach(k => u.searchParams.delete(k)); window.history.replaceState(null, '', u.pathname + u.search + u.hash)
     }
     const onMsg = (e) => { if (e.data?.type === 'hypex-navigate') go(e.data.url) }
     navigator.serviceWorker?.addEventListener('message', onMsg)

@@ -145,6 +145,24 @@ function AtlasIsland({ onClose }) {
     }
     shown = Math.max(1, shown || (words.findIndex((_, k) => timeline.ends[k]) + 1 || words.length))
   }
+  // Oplichten synchroon met de spraak (hypex_show steps): welke woorden zijn naar schatting al uitgesproken
+  const cue = useLiveStore(s => s.cue)
+  useEffect(() => {
+    if (!cue || cue.subAt !== lastSubAt) return
+    let active
+    if (!speaking) active = cue.steps.flatMap(st => st.keys)
+    else {
+      const t = now - lastSubAt - LEAD_MS
+      let acc = 0, spoken = 0
+      for (let i = 0; i < words.length; i++) {
+        if (acc > t) break
+        spoken = i + 1
+        acc += timeline.weights[i] / timeline.total * talkMs + (timeline.ends[i] ? SENT_PAUSE_MS : 0)
+      }
+      active = cue.steps.filter(st => st.idx < spoken).flatMap(st => st.keys)
+    }
+    useLiveStore.getState().setCueActive(active)
+  }, [now, cue, lastSubAt, speaking]) // eslint-disable-line react-hooks/exhaustive-deps
   const tail = words.slice(Math.max(0, shown - TAIL_WORDS), shown).join(' ')
   const size = expanded ? 'expanded' : whisper || mode !== 'standby' ? 'whisper' : 'pill'
 

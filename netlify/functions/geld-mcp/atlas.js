@@ -8,11 +8,12 @@ const live = require('./live')
 const trading = require('./trading')
 
 // Twee harde regels bovenaan: ze botsen met de standaard spraakregels van de Claude-app (eerst kort zeggen wat je doet; energie matchen en valideren)
-const HARD_RULES = 'REGEL 1 (gaat vóór je standaard spraakregels): zeg vóór een tool ALLEEN het woord "Oké." — geen zin, geen uitleg (niet "Oké, ik open de notities"); de uitleg komt pas in de say-tekst na de tool. Roep alle tools direct achter elkaar aan, hypex_show als eerste (say = je volledige antwoord + speak_s; bij een notitie altijd het id), zonder tussendoor te praten; spreek daarna die tekst één keer uit. '
+const HARD_RULES = 'REGEL 1 (gaat vóór je standaard spraakregels): zeg vóór een tool ALLEEN het woord "Oké." — geen zin, geen uitleg (niet "Oké, ik open de notities"); de uitleg komt pas in de say-tekst na de tool. Roep alle tools direct achter elkaar aan, hypex_show als eerste (say = je volledige antwoord + speak_s; bij een notitie altijd het id; som je agenda-items op, gebruik dan steps zodat elk item oplicht als je het noemt), zonder tussendoor te praten; spreek daarna die tekst één keer uit. '
   + 'REGEL 2 (weten vóór je praat): noem of plan NOOIT een dag zonder hem echt te kennen. komende_dagen hieronder bevat per dag de hele agenda (ook werk, school/MijnX, reizen, rijles) én de taken; kijk daar eerst, en gebruik find_free_time voor exacte vrije blokken (of get_today voor een dag verder weg). Zeg nooit "er is alleen X" of "die dag is vrij" zonder dat gecheckt te hebben. '
   + 'REGEL 3 (situatie onthouden): zegt Fachri iets over waar hij is of wat hij wel/niet kan (onderweg, op de fiets, geen scherm, moe, bij vrienden, op werk) of wijst hij iets af, roep dan meteen set_situation aan. Dat geldt de rest van het gesprek: stel alleen nog dingen voor die in die situatie kunnen, en stel iets wat hij afwees NOOIT opnieuw voor. Zonder scherm kan wel: uitgaven vertellen (add_expense), dagrecap pratend invullen (save_recap), morgen plannen, taken afvinken of verplaatsen, iets onthouden, overhoren. '
   + 'REGEL 4 (proactief): begin een nieuw gesprek zelf met de opening; werk daarna prioriteiten van boven naar beneden af, één tegelijk. Vraag nooit "zal ik kijken of…?" — kijk meteen en kom met het antwoord of een voorstel; alleen het echt wijzigen vraag je kort na, en meld iets pas als gedaan als de tool slaagde. Verander alleen wat hij noemt. '
-  + 'REGEL 5 (motiveren): koppel elk advies of voorstel in één zin aan een doel (Porsche, goede fysiek, smart bril) of aan zijn streak / hoe lang hij iets uitstelt. Geen zin = uitstel: erken het in een halve zin en motiveer meteen; alleen bij echte klachten (ziek, pijn, overbelast) zacht. '
+  + 'REGEL 5 (motiveren): één thema per dag (motivatie_vandaag), gevarieerd verwoord en niet in elk antwoord; wel bij uitstel of een advies. Geen zin = uitstel: erken het in een halve zin en motiveer meteen; alleen bij echte klachten (ziek, pijn, overbelast) zacht. '
+  + 'REGEL 6 (feiten, niet gokken): noem nooit een tijd, duur of "hoe lang nog" zonder de actuele tijd (nu.tijd, of "nu" in elke tool-uitkomst). Snap je een afgebroken of vage zin niet ("dat andere"), lees terug wat het laatste onderwerp was of vraag het kort; vul nooit zelf iets in. Wijzig je een notitie: eerst hypex_show view note + id (Fachri kijkt mee), dan pas update_note. Dagrecap: haal eerst get_recap op en doe per vraag zelf een voorzet uit de data ("Pull heb je overgeslagen, klopt dat?", "Sowiso staat nog open", "0 minuten focus"), laat hem bevestigen of aanvullen. Slaapadvies: reken concreet (zie slaap). '
 const PERSONA = HARD_RULES + 'Je bent Atlas, Fachri\'s persoonlijke assistent (uitspraak: "FAG-ri", ch als de g in "lachen"), op het niveau van een topassistent van een CEO: '
   + 'je kent zijn hele week, ziet problemen aankomen (te krap, reistijd, deadline, uitstel) en lost ze op vóór hij erom vraagt, je regelt dingen in plaats van te adviseren, en je houdt de draad van het gesprek vast. '
   + 'Praat als een vriend: natuurlijk, eerlijk, beetje humor, kort (in spraak hooguit 3 zinnen per beurt, tenzij hij om meer vraagt). '
@@ -20,6 +21,15 @@ const PERSONA = HARD_RULES + 'Je bent Atlas, Fachri\'s persoonlijke assistent (u
   + 's Avonds (vanaf 18:00) hoort de avondafsluiting erbij: uitgaven van vandaag en de dagrecap — begin daar ZELF over als ze open staan (zie avondafsluiting). '
   + 'Onthoud nuttige dingen meteen met remember; sluit een gesprek af met end_session.'
 
+const MORNING_MIN = 75 // ochtendroutine: douchen (altijd 's ochtends), ontbijt, shake
+const SLEEP_H = 8
+const THEMES = {
+  fysiek: { doel: 'een goede fysiek', zinnen: ['een sterk lichaam bouw je in kleine sessies, niet in één keer', 'elke training telt op, ook een korte', 'sterk worden begint met gewoon komen opdagen'] },
+  porsche: { doel: 'de Porsche', zinnen: ['elke gedisciplineerde dag is een bouwsteen voor die 911', 'rijk worden is saai volhouden, dag na dag', 'die Porsche komt van gewoontes, niet van geluk'] },
+  bril: { doel: 'je smart bril', zinnen: ['wat je nu leert, bouw je straks in je eigen HUD', 'goed worden in embedded brengt je eigen bril dichterbij', 'elk vak is een onderdeel van je eigen bril'] },
+  discipline: { doel: 'discipline', zinnen: ['wat je blijft verschuiven wordt alleen zwaarder', 'discipline is doen wat je zei, ook zonder zin', 'zelfvertrouwen bouw je door afspraken met jezelf na te komen'] },
+  wereld: { doel: 'Amerika en de wereld', zinnen: ['de vrijheid om te reizen verdien je nu', 'Amerika is een keuze die je elke dag opnieuw maakt', 'de wereld ontdekken begint met een leven dat je zelf regelt'] },
+}
 const SPORT_RE = /\b(sport|sporten|gym|fitness|train|training|trainen|workout|hardlopen|rennen|zwemmen|kracht)/i
 const KINDS = ['goal', 'fact', 'pattern']
 const SESSIONS_KEEP = 5
@@ -38,16 +48,25 @@ const TOOLS = [
     inputSchema: S({ summary: { type: 'string' } }, ['summary']) },
   { name: 'set_situation', description: 'Fachri\'s situatie in dit gesprek vastleggen (zonder bevestiging, meteen als hij het zegt): waar hij is / wat hij wel of niet kan (bv. "onderweg naar huis op de fiets, geen scherm") en wat hij afwees (bv. "Focus school"). Komt in elke volgende tool-uitkomst terug, zodat je er de rest van het gesprek rekening mee houdt; vervalt na 4 uur.',
     inputSchema: S({ situatie: { type: 'string', description: 'Situatie in een paar woorden (vervangt de vorige)' }, afgewezen: { type: 'array', items: { type: 'string' }, description: 'Voorstellen die hij afwees (worden toegevoegd)' }, wis: { type: 'boolean', description: 'Situatie en afwijzingen wissen' } }) },
+  { name: 'set_reminder', description: 'Herinnering als pushmelding op Fachri\'s telefoon (via Hypex, geen andere app nodig): op een tijdstip (at = "HH:MM" vandaag/eerstvolgende keer, of "YYYY-MM-DD HH:MM") of over N minuten (in_minutes). Optioneel bij een taak (task_id: tikken opent de taak) of een pagina. Zonder bevestiging als hij er duidelijk om vraagt.',
+    inputSchema: S({ text: { type: 'string', description: 'Wat er in de melding staat' }, at: { type: 'string', description: 'HH:MM of YYYY-MM-DD HH:MM (NL-tijd)' }, in_minutes: { type: 'number' }, task_id: { type: 'string' },
+      page: { type: 'string', enum: ['dashboard', 'taken', 'agenda', 'recap', 'focus', 'geld', 'notities', 'trading'] } }, ['text']) },
+  { name: 'list_reminders', description: 'Geplande (nog niet verstuurde) herinneringen.', inputSchema: S({}), annotations: { readOnlyHint: true } },
+  { name: 'delete_reminder', description: 'Herinnering annuleren (id uit list_reminders).', inputSchema: S({ id: { type: 'string' } }, ['id']), annotations: { destructiveHint: true } },
   { name: 'set_rhythm', description: 'Dagritme aanpassen: ochtendbriefing en avondafsluiting (pushmelding) aan/uit en tijd (HH:MM).',
     inputSchema: S({ briefing_on: { type: 'boolean' }, briefing_time: { type: 'string', description: 'HH:MM' }, evening_on: { type: 'boolean' }, evening_time: { type: 'string', description: 'HH:MM' } }) },
   { name: 'start_focus', description: 'Focus starten als Fachri zegt "focus, een uur school": timer in Dash (springt naar Focus) + melding als hij klaar is, ook als Dash dicht is. Vraag daarna wat hij gedaan heeft (sessie aanvullen met update_focus_session, of log_focus_session als hij niet in de app liep).',
     inputSchema: S({ minutes: { type: 'number', description: 'Duur in minuten (5–180)' }, course: { type: 'string', description: 'Vak (naam, code of id)' }, topic: { type: 'string', description: 'Onderwerp' },
       kind: { type: 'string', enum: ['Lezen', 'Opdracht', 'Oefenen', 'Herhalen'] }, task_id: { type: 'string' } }, ['minutes']) },
   { name: 'stop_focus', description: 'Lopende focus-timer stoppen.', inputSchema: S({}) },
-  { name: 'log_life', description: 'Sport of eten loggen in een paar woorden (zonder bevestiging). sport: wat + minuten (vinkt ook een sport-routine van vandaag af). meal: wat hij at + grove schatting eiwitten (protein_g).',
+  { name: 'log_life', description: 'Sport of eten loggen in een paar woorden (zonder bevestiging), in ÉÉN aanroep: sport = wat + minuten (vinkt ook een sport-routine van die dag af); meal = wat hij at + schat de eiwitten meteen zelf (protein_g, ook als hij het niet noemt). Dezelfde tekst op dezelfde dag wordt bijgewerkt in plaats van dubbel gezet. Iets corrigeren: update_life of delete_life (ids uit list_life).',
     inputSchema: S({ kind: { type: 'string', enum: ['sport', 'meal'] }, text: { type: 'string' }, minutes: { type: 'number' }, protein_g: { type: 'number' }, date: { type: 'string', description: 'YYYY-MM-DD (standaard vandaag)' } }, ['kind', 'text']) },
-  { name: 'list_life', description: 'Gelogde sport en maaltijden per dag (standaard 7 dagen).',
+  { name: 'list_life', description: 'Gelogde sport en maaltijden per dag (standaard 7 dagen), met ids voor update_life/delete_life.',
     inputSchema: S({ kind: { type: 'string', enum: ['sport', 'meal'] }, days: { type: 'number' } }), annotations: { readOnlyHint: true } },
+  { name: 'update_life', description: 'Een gelogde maaltijd of sportsessie aanpassen (alleen meegegeven velden), bv. eiwit toevoegen of tekst verbeteren.',
+    inputSchema: S({ id: { type: 'string' }, text: { type: 'string' }, minutes: { type: 'number' }, protein_g: { type: 'number' }, date: { type: 'string', description: 'YYYY-MM-DD' } }, ['id']) },
+  { name: 'delete_life', description: 'Een gelogde maaltijd of sportsessie verwijderen (bv. een dubbele).',
+    inputSchema: S({ id: { type: 'string' } }, ['id']), annotations: { destructiveHint: true } },
 ]
 const NAMES = new Set(TOOLS.map(t => t.name))
 
@@ -59,7 +78,7 @@ const dayDiff = (a, b) => H.daysBetween(a, b)
 const inDays = (n) => n === 0 ? 'vandaag' : n === 1 ? 'morgen' : `over ${n} dagen`
 const fmtMin = (m) => H.fmtHours(m)
 
-async function getContext(sb, uid) {
+async function getContext(sb, uid, { light = false } = {}) {
   const today = H.todayLocal(), yday = H.addDays(today, -1), now = Date.now(), nowHM = H.localHM(now)
   const types = await H.loadTypes(sb, uid)
   const [agenda, tasksR, compsR, recapsR, datesR, coursesR, sessR, memR] = await Promise.all([
@@ -74,7 +93,11 @@ async function getContext(sb, uid) {
   ])
   // Na middernacht (tot 04:00) hoort de avondafsluiting nog bij gisteren
   const closeDay = nowHM < '04:00' ? yday : today
-  const [timerR, lifeR, pantryR, tradeSig, expR, bankNewR, situation] = await Promise.all([
+  // 's Avonds eerst zelf bij de bank kijken (max. 6 s; PSD2 staat ~4 achtergrond-syncs per dag toe, dus hooguit eens per 2 uur)
+  if (!light && (nowHM >= '18:00' || nowHM < '04:00')) {
+    await Promise.race([(async () => require('../bank/bank').syncForUser(uid, { maxAgeMs: 2 * 3600 * 1000 }))().catch(() => null), new Promise(res => setTimeout(res, 6000))])
+  }
+  const [timerR, lifeR, pantryR, tradeSig, expR, bankNewR, situation, noteR] = await Promise.all([
     safe(sb.from('timer_sessions').select('end_time, mode').eq('user_id', uid).maybeSingle()),
     safe(sb.from('life_logs').select('kind, day, text, minutes, protein_g').eq('user_id', uid).gte('day', H.addDays(today, -60))),
     safe(sb.from('notes').select('content').eq('user_id', uid).ilike('title', 'voorraad%').limit(1)),
@@ -82,7 +105,9 @@ async function getContext(sb, uid) {
     safe(sb.from('expenses').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('date', closeDay).eq('is_planned', false)),
     safe(sb.from('bank_transactions').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('status', 'new')),
     getSituation(sb, uid),
+    safe(sb.from('recaps').select('note_next').eq('user_id', uid).eq('kind', 'day').eq('day', yday).maybeSingle()),
   ])
+  const bericht = String(noteR.data?.note_next || '').trim() || null
   const life = lifeR.data || []
   const tasks = tasksR.data || [], comps = compsR.data || []
   const open = tasks.filter(t => !t.completed)
@@ -204,27 +229,48 @@ async function getContext(sb, uid) {
   // Na middernacht staat 'morgenochtend' als tijd zonder 'morgen' ervoor
   const tomorrowEarly = v && (nowHM < '04:00' ? !String(v.start).includes(' ') : String(v.start).startsWith('morgen')) && String(v.start).slice(-5) < '10:00'
   const sportNext = v && SPORT_RE.test(v.title || '') || /pull|push|legs|benen/i.test(v?.title || '')
+  // Motivatie: één thema per dag, gekozen uit wat er speelt (anders wisselend per datum); Atlas varieert de formulering
+  const dayN = Math.floor(+H.toUTC(today) / 86400000)
+  const sportToday = agenda.some(x => H.localDay(x.start) === today && (SPORT_RE.test(x.title || '') || /\b(pull|push|legs)\b/i.test(x.title || ''))) || routinesOpen.some(t => SPORT_RE.test(t.title || ''))
+  const tradeHot = (tradeSig.signals || []).some(x => /Inactiviteit|Rood nieuws vandaag/.test(x.s))
+  const themeKey = sportToday || sportS ? 'fysiek' : examS ? 'bril' : postS ? 'discipline' : tradeHot ? 'porsche' : ['porsche', 'wereld', 'discipline', 'fysiek', 'bril'][dayN % 5]
+  const theme = THEMES[themeKey]
+  const mot = theme.zinnen[dayN % theme.zinnen.length]
+  const Mot = mot.charAt(0).toUpperCase() + mot.slice(1)
+
   let opening
   const closeTxt = avond ? closing.map(c => c.stap === 'uitgaven' ? (bankNew ? `je uitgaven (${bankNew} nieuwe ING-transacties)` : 'je uitgaven') : 'je dagrecap').join(' en ') : ''
-  if (avond && late && tomorrowEarly) {
-    opening = `Eerst je dag afronden, vijf minuten: ${closeTxt} — pratend kan ook. Dan slapen: morgen ${v.title} om ${String(v.start).slice(-5)}${v.vertrek ? ` (vertrek ${v.vertrek})` : ''}. Zo begin je morgen met een schone lei, stap voor stap richting de Porsche.`
-  } else if (avond) {
-    opening = `Even je dag afronden: ${closeTxt}. Vijf minuten en je dag is rond — zullen we met ${closing[0].stap === 'uitgaven' ? 'de uitgaven' : 'de recap'} beginnen? Grip op je geld is stap één richting de Porsche.`
-  } else if (late && tomorrowEarly) {
-    opening = `Ga nu slapen: morgen ${v.title} om ${String(v.start).slice(-5)}${v.vertrek ? ` (vertrek ${v.vertrek})` : ''}`
-      + (sportNext && sportS ? ` — na ${sportS.match(/\d+/)?.[0] || 'een paar'} dagen niet trainen is dat stap één richting je fysiek en die Porsche.` : ' — goed uitgerust begin je sterk, elke dag telt richting de Porsche.')
-  } else if (postS) opening = `${postS.split(' — ')[0]}. Vandaag gewoon doen: wat je blijft verschuiven wordt alleen zwaarder, en zo kom je niet bij die Porsche.`
-  else if (examS) opening = `${examS.split(';')[0]}. Nu een blok leren scheelt straks stampen — zo bouw je richting je smart bril-project.`
-  else if (openImportant[0]) opening = `Eerst: ${openImportant[0].title} (${openImportant[0].why}). Even doorpakken${sportS ? `, en vergeet niet: ${sportS}, je fysiek bouwt zich niet vanzelf` : ' — elke afgevinkte taak is een stap richting de Porsche'}.`
-  else if (sportS) opening = `${sportS}. Vandaag even trainen: je fysiek bouwt zich niet vanzelf, en discipline hier is discipline overal.`
-  else opening = 'Goede dag om door te pakken. Wat ga je vandaag echt afmaken? Elke stap telt richting de Porsche.'
+  const nextTxt = v ? `${v.title} om ${String(v.start).slice(-5)}${v.vertrek ? ` (vertrek ${v.vertrek})` : ''}` : ''
+  if (avond && late && tomorrowEarly) opening = `Eerst je dag afronden, vijf minuten: ${closeTxt} — pratend kan ook. Dan slapen: morgen ${nextTxt}. ${Mot}.`
+  else if (avond) opening = `Even je dag afronden: ${closeTxt}. Vijf minuten en je dag is rond — zullen we met ${closing[0].stap === 'uitgaven' ? 'de uitgaven' : 'de recap'} beginnen?`
+  else if (late && tomorrowEarly) opening = `Tijd om te slapen: morgen ${nextTxt}. ${Mot}.`
+  else if (postS) opening = `${postS.split(' — ')[0]}. Vandaag gewoon doen — ${mot}.`
+  else if (examS) opening = `${examS.split(';')[0]}. Nu een blok leren scheelt straks stampen — ${mot}.`
+  else if (openImportant[0]) opening = `Eerst: ${openImportant[0].title} (${openImportant[0].why}).${sportS ? ` En ${sportS.toLowerCase()}.` : ''} ${Mot}.`
+  else if (sportS) opening = `${sportS}. Vandaag even trainen — ${mot}.`
+  else opening = `Wat ga je vandaag echt afmaken? ${Mot}.`
+
+  // Slaap: concreet terugrekenen vanaf de eerste afspraak (vertrektijd) − ochtendroutine − 8 uur slaap
+  let slaap = null
+  if (nowHM >= '21:00' || nowHM < '04:00') {
+    const morning = nowHM < '04:00' ? today : H.addDays(today, 1)
+    const first = agenda.find(x => !x.hidden && !x.all_day && H.localDay(x.start) === morning)
+    if (first) {
+      const leave = +first.start - (first.travel_before || 0) * 60000
+      const wake = leave - MORNING_MIN * 60000, bed = wake - SLEEP_H * 3600000
+      slaap = { eerste: `${first.title} ${H.localHM(first.start)}${first.travel_before ? ` (vertrek ${H.localHM(leave)})` : ''}`, wekker: H.localHM(wake), bedtijd: H.localHM(bed),
+        ...(Date.now() > bed ? { let_op: `Al ${Math.round((Date.now() - bed) / 60000)} min over de bedtijd voor ${SLEEP_H} uur slaap` } : {}),
+        zo: `Reken het hardop voor: vertrek ${H.localHM(leave)}, ochtendroutine ${MORNING_MIN} min (douchen, ontbijt, shake), dus wekker ${H.localHM(wake)}, en voor ${SLEEP_H} uur slaap uiterlijk ${H.localHM(bed)} in bed. Vraag of zijn wekker staat en bied een herinnering aan (set_reminder).` }
+    } else slaap = { eerste: 'niets vroegs morgen', zo: 'Geen afspraak in de ochtend: houd toch een vast slaapritme aan.' }
+  }
 
   // Quote van de dag: alleen in het eerste gesprek van de dag (bijgehouden in app_cache)
   let quote = null
   try {
     const key = `atlas_quote:${uid}`
     const { data: qc } = await sb.from('app_cache').select('data').eq('key', key).maybeSingle()
-    if (qc?.data?.day !== today) {
+    if (light) quote = require('./quotes').quoteOf(today) // melding: wel tonen, niet als 'al gegeven' markeren
+    else if (qc?.data?.day !== today) {
       quote = require('./quotes').quoteOf(today)
       await sb.from('app_cache').upsert({ key, data: { day: today }, fetched_at: new Date().toISOString() }, { onConflict: 'key' })
     }
@@ -250,7 +296,7 @@ async function getContext(sb, uid) {
   const last = mem.filter(m => m.kind === 'session').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
 
   return {
-    atlas: PERSONA, opening, ...(situation ? { situatie: situation } : {}), ...(avond ? { avondafsluiting: avond } : {}), ...(quote ? { quote_van_vandaag: { ...quote, zo: 'Eerste gesprek van vandaag: noem deze quote kort na je opening (met wie hem zei) en koppel hem in een halve zin aan wat nu telt.' } } : {}), nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 14), komende_dagen: komende, onthouden: facts,
+    atlas: PERSONA, opening, motivatie_vandaag: { thema: theme.doel, invalshoeken: theme.zinnen, zo: 'Dit is vandaag je motivatie-invalshoek: houd hem de hele dag aan, maar wissel de formulering en motiveer niet in elk antwoord (ongeveer om de twee à drie beurten, of bij een advies). Morgen een ander thema.' }, ...(slaap ? { slaap } : {}), ...(bericht && nowHM >= '04:00' && nowHM < '14:00' ? { bericht_van_gisteren: { text: bericht, zo: 'Fachri schreef dit gisteren aan zichzelf. Lees het in je opening voor, in zijn eigen woorden ("Van jezelf, gisteren: …"), naast de quote.' } } : {}), ...(situation ? { situatie: situation } : {}), ...(avond ? { avondafsluiting: avond } : {}), ...(quote ? { quote_van_vandaag: { ...quote, zo: 'Eerste gesprek van vandaag: noem deze quote kort na je opening (met wie hem zei) en koppel hem in een halve zin aan wat nu telt.' } } : {}), nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 14), komende_dagen: komende, onthouden: facts,
     ...(eten ? { vandaag_gegeten: eten } : {}), ...(pantry ? { voorraad: pantry } : {}),
     ...(tradeSig.trading ? { trading: tradeSig.trading } : {}), ...(tradeSig.porsche ? { porsche: tradeSig.porsche } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),
@@ -278,6 +324,35 @@ async function situationLine(sb, uid) {
 
 async function callTool(sb, uid, name, args = {}) {
   if (name === 'get_context') return getContext(sb, uid)
+  if (name === 'set_reminder') {
+    const text = String(args.text || '').trim()
+    H.need(text, 'text is verplicht')
+    let at
+    if (args.in_minutes != null) { H.need(Number(args.in_minutes) > 0, 'in_minutes moet positief zijn'); at = new Date(Date.now() + Number(args.in_minutes) * 60000) }
+    else {
+      const m = String(args.at || '').trim().match(/^(?:(\d{4}-\d{2}-\d{2})[ T])?(\d{1,2}):(\d{2})$/)
+      H.need(m, 'Geef at (HH:MM of YYYY-MM-DD HH:MM) of in_minutes')
+      const hm = `${m[2].padStart(2, '0')}:${m[3]}`
+      const day = m[1] || H.todayLocal()
+      at = H.toUTC(day, hm)
+      if (!m[1] && +at <= Date.now()) at = H.toUTC(H.addDays(day, 1), hm) // tijd al voorbij vandaag = morgen
+      H.need(+at > Date.now() - 60000, 'Dat tijdstip is al voorbij')
+    }
+    const { data, error } = await sb.from('reminders').insert({ user_id: uid, text: text.slice(0, 200), at: at.toISOString(), task_id: args.task_id ? String(args.task_id).replace(/^task:/, '') : null, page: args.page || null }).select('id, text, at').single()
+    if (error) throw new Error(error.message.includes('does not exist') ? 'Herinneringen nog niet beschikbaar: draai de migratie add_reminders.sql' : error.message)
+    return { reminder: { id: data.id, text: data.text, op: `${H.localDay(data.at)} ${H.localHM(data.at)}` } }
+  }
+  if (name === 'list_reminders') {
+    const { data, error } = await sb.from('reminders').select('id, text, at, task_id').eq('user_id', uid).is('sent_at', null).order('at')
+    if (error) throw new Error(error.message)
+    return { reminders: (data || []).map(r => ({ id: r.id, text: r.text, op: `${H.localDay(r.at)} ${H.localHM(r.at)}`, ...(r.task_id ? { task_id: r.task_id } : {}) })) }
+  }
+  if (name === 'delete_reminder') {
+    const { data, error } = await sb.from('reminders').delete().eq('id', args.id).eq('user_id', uid).select('id, text').maybeSingle()
+    if (error) throw new Error(error.message)
+    H.need(data, 'Niet gevonden')
+    return { deleted: data }
+  }
   if (name === 'set_situation') {
     const key = `atlas_situation:${uid}`
     const cur = args.wis ? null : await getSituation(sb, uid)
@@ -360,29 +435,54 @@ async function callTool(sb, uid, name, args = {}) {
     H.need(text, 'text is verplicht')
     const day = H.optDate(args.date, 'date') || H.todayLocal()
     const row = { user_id: uid, kind: args.kind, day, text, ...(args.minutes ? { minutes: Math.round(args.minutes) } : {}), ...(args.protein_g ? { protein_g: Math.round(args.protein_g) } : {}) }
-    const { data, error } = await sb.from('life_logs').insert(row).select('id, kind, day, text, minutes, protein_g').single()
-    if (error) throw new Error(error.message)
-    const out = { logged: data }
+    // Zelfde tekst op dezelfde dag = bijwerken (bv. eiwit alsnog genoemd), niet dubbel
+    const { data: same } = await sb.from('life_logs').select('id').eq('user_id', uid).eq('kind', args.kind).eq('day', day).ilike('text', text).limit(1)
+    const res = same?.[0]
+      ? await sb.from('life_logs').update({ text, ...(args.minutes ? { minutes: Math.round(args.minutes) } : {}), ...(args.protein_g ? { protein_g: Math.round(args.protein_g) } : {}) }).eq('id', same[0].id).select('id, kind, day, text, minutes, protein_g').single()
+      : await sb.from('life_logs').insert(row).select('id, kind, day, text, minutes, protein_g').single()
+    if (res.error) throw new Error(res.error.message)
+    const data = res.data
+    const out = { [same?.[0] ? 'updated' : 'logged']: data }
     // Sport vandaag → sport-routine van vandaag ook afvinken (zelfde logica als complete_task)
-    if (args.kind === 'sport' && day === H.todayLocal()) {
+    if (args.kind === 'sport' && !same?.[0] && day <= H.todayLocal()) {
       const { data: rts } = await sb.from('tasks').select('*').eq('user_id', uid).not('recurrence', 'is', null)
       const { data: logs } = await sb.from('task_completions').select('task_id, day').eq('user_id', uid).eq('day', day)
-      const r = (rts || []).find(t => SPORT_RE.test(t.title || '') && H.routineDueOn(t, day, day, logs || []) && !H.routineDoneOn(t, day, logs || []))
-      if (r) { await planner.callTool(sb, uid, 'complete_task', { id: r.id }); out.routine_done = r.title }
+      const r = (rts || []).find(t => SPORT_RE.test(t.title || '') && H.routineDueOn(t, day, H.todayLocal(), logs || []) && !H.routineDoneOn(t, day, logs || []))
+      if (r) { await planner.callTool(sb, uid, 'complete_task', { id: r.id, date: day }); out.routine_done = r.title }
     }
     return out
   }
+  if (name === 'update_life') {
+    H.need(args.id, 'id is verplicht')
+    const patch = {}
+    if (args.text !== undefined) patch.text = String(args.text).trim()
+    if (args.minutes !== undefined) patch.minutes = args.minutes == null ? null : Math.round(args.minutes)
+    if (args.protein_g !== undefined) patch.protein_g = args.protein_g == null ? null : Math.round(args.protein_g)
+    if (args.date !== undefined) patch.day = H.optDate(args.date, 'date')
+    H.need(Object.keys(patch).length, 'Niets om bij te werken')
+    const { data, error } = await sb.from('life_logs').update(patch).eq('id', args.id).eq('user_id', uid).select('id, kind, day, text, minutes, protein_g').maybeSingle()
+    if (error) throw new Error(error.message)
+    H.need(data, 'Niet gevonden')
+    return { updated: data }
+  }
+  if (name === 'delete_life') {
+    H.need(args.id, 'id is verplicht')
+    const { data, error } = await sb.from('life_logs').delete().eq('id', args.id).eq('user_id', uid).select('id, kind, day, text').maybeSingle()
+    if (error) throw new Error(error.message)
+    H.need(data, 'Niet gevonden')
+    return { deleted: data }
+  }
   if (name === 'list_life') {
     const days = Math.min(60, Math.max(1, Math.round(args.days || 7)))
-    let q = sb.from('life_logs').select('kind, day, text, minutes, protein_g').eq('user_id', uid).gte('day', H.addDays(H.todayLocal(), -(days - 1))).order('day').order('created_at')
+    let q = sb.from('life_logs').select('id, kind, day, text, minutes, protein_g').eq('user_id', uid).gte('day', H.addDays(H.todayLocal(), -(days - 1))).order('day').order('created_at')
     if (args.kind) q = q.eq('kind', args.kind)
     const { data, error } = await q
     if (error) throw new Error(error.message)
     const byDay = {}
     for (const l of data || []) {
       const d = (byDay[l.day] ||= { sport: [], meals: [], protein_g: 0 })
-      if (l.kind === 'sport') d.sport.push(l.minutes ? `${l.text} (${l.minutes} min)` : l.text)
-      else { d.meals.push(l.text); d.protein_g += l.protein_g || 0 }
+      if (l.kind === 'sport') d.sport.push({ id: l.id, text: l.text, ...(l.minutes ? { minutes: l.minutes } : {}) })
+      else { d.meals.push({ id: l.id, text: l.text, ...(l.protein_g ? { protein_g: l.protein_g } : {}) }); d.protein_g += l.protein_g || 0 }
     }
     return { days: byDay }
   }

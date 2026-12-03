@@ -162,13 +162,22 @@ export function StudyCard({ details }: { details: DayDetails }) {
 /** Sport & eten van die dag, gelogd via Atlas (life_logs). Verborgen als er niets is of de tabel nog niet bestaat. */
 export function LifeCard({ userId, day }: { userId: string; day: string }) {
   const [rows, setRows] = useState<any[] | null>(null)
+  const [tick, setTick] = useState(0)
+  // Atlas logt via de connector (log_life) → Hypex Live stuurt 'refreshLife', dan meteen opnieuw ophalen
+  useEffect(() => { const on = () => setTick(t => t + 1); window.addEventListener('refreshLife', on); return () => window.removeEventListener('refreshLife', on) }, [])
   useEffect(() => {
     let off = false
     supabase.from('life_logs').select('kind, text, minutes, protein_g').eq('user_id', userId).eq('day', day).order('created_at')
       .then(({ data, error }) => { if (!off) setRows(error ? [] : data || []) })
     return () => { off = true }
-  }, [userId, day])
-  if (!rows?.length) return null
+  }, [userId, day, tick])
+  if (rows === null) return null
+  if (!rows.length) return (
+    <Card>
+      <CardHeader icon={Dumbbell} title="Sport & eten" />
+      <p className="t-meta" style={{ margin: 0 }}>Nog niets gelogd voor deze dag. Vertel Atlas wat je at of trainde.</p>
+    </Card>
+  )
   const sport = rows.filter(r => r.kind === 'sport'), meals = rows.filter(r => r.kind === 'meal')
   const protein = meals.reduce((a, m) => a + (m.protein_g || 0), 0)
   return (

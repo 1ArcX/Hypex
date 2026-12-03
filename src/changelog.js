@@ -6,6 +6,20 @@
 
 export const RELEASES = [
   {
+    id: 90,
+    date: '2026-12-03',
+    title: 'Atlas: herinneringen, briefing in de app en items die meelopen met de spraak',
+    items: [
+      { area: 'app', text: "Vraag Atlas om een herinnering (\"om 01:00 checken of ik nog op TikTok zit\"): je krijgt een melding van Hypex zelf; bij een taak opent tikken die taak." },
+      { area: 'dashboard', text: "De ochtendbriefing staat nu ook bovenaan je dashboard (met je bericht van gisteren en de quote), dus tikken op de melding laat echt iets zien." },
+      { area: 'agenda', text: "Bij \"wat heb ik vandaag\" licht elk item op op het moment dat Atlas het noemt, in plaats van alles tegelijk." },
+      { area: 'recap', text: "Sport & eten staat altijd in Recap en ververst meteen als Atlas iets logt; dezelfde maaltijd wordt bijgewerkt in plaats van dubbel gezet." },
+      { area: 'app', text: "Atlas doet bij je recap zelf een voorzet uit je dag, leest 's ochtends je bericht aan jezelf voor, rekent bij slaapadvies je wekker en bedtijd uit en motiveert met één wisselend thema per dag." },
+      { area: 'app', text: "De avondmelding wacht tot je werk of les voorbij is, en Atlas haalt zelf je nieuwste ING-transacties op." },
+      { area: 'focus', text: "Stopt Atlas je focus, dan verdwijnt de timer-balk bovenin meteen, ook op andere pagina's." },
+    ],
+  },
+  {
     id: 89,
     date: '2026-12-03',
     title: 'Atlas als echte assistent',

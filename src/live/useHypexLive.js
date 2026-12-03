@@ -39,6 +39,8 @@ export function useHypexLive(userId, handlers) {
         // Focus via Atlas (start_focus/stop_focus): altijd uitvoeren, ook buiten Live-modus
         s.setTimerCmd(p)
         if (p.action === 'start') ref.current?.onTimer?.(p)
+        // Stoppen moet overal meteen werken, ook als de Focus-pagina niet open is (anders telt de balk bovenin door)
+        if (p.action === 'stop') import('../components/dashboard/pomodoroState').then(m => m.stopPomodoro()).catch(() => {})
       } else if (p.kind === 'jarvis') {
         s.setJarvis({
           ...(p.phase !== undefined ? { phase: p.phase } : {}),
