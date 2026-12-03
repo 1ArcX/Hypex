@@ -180,13 +180,16 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
     const hl = {
       keys: new Set(liveShow.keys || []), types: (liveShow.types || []).map(t => String(t).toLowerCase()),
       ds: liveShow.date, slot: liveShow.slot || null, proposal: liveShow.proposal || null, scrollTo: liveShow.scroll_to || null, at: liveShow.at,
+      cueMode: !!liveShow.steps?.length,
     }
     setLiveHL(hl)
     const t1 = setTimeout(() => setLiveDay(null), 3200)
     // Oplichten na 8 s weg; een voorstel blijft staan tot je kiest
-    const t2 = setTimeout(() => setLiveHL(cur => (cur?.at === hl.at ? (cur.proposal ? { ...cur, keys: new Set(), types: [] } : null) : cur)), 8000)
+    const t2 = setTimeout(() => setLiveHL(cur => (cur?.at === hl.at ? (cur.proposal ? { ...cur, keys: new Set(), types: [] } : null) : cur)), hl.cueMode ? 45000 : 8000)
     return () => { clearTimeout(t1); clearTimeout(t2) }
   }, [liveShow?.at]) // eslint-disable-line react-hooks/exhaustive-deps
+  const liveCue = useLiveStore(s => s.cue)
+  const cueSet = useMemo(() => (liveCue && liveHL?.cueMode && liveCue.showAt === liveHL.at ? new Set(liveCue.active) : null), [liveCue, liveHL])
   const itemCat = (item) => item.type === 'lesson' ? 'school' : item.type === 'work' ? 'werk'
     : item.type === 'event' ? eventCategory(item.data) : item.type === 'task' ? taskCategory(item.data) : null
   const TYPE_ALIAS = {
@@ -197,6 +200,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
   }
   const liveMatch = (item) => {
     if (!liveHL) return false
+    if (liveHL.cueMode) return !!cueSet && cueSet.has(getItemHighlightKey(item)) // stap voor stap, meelopend met de spraak
     if (liveHL.keys.size && liveHL.keys.has(getItemHighlightKey(item))) return true
     if (!liveHL.types.length) return false
     const cat = itemCat(item)
@@ -243,7 +247,7 @@ export default function Timeline({ userId, userEmail, tasks: tasksIn, subjects, 
       if (top != null) el.scrollTo({ top: Math.max(0, top - 90), behavior: 'smooth' })
     }, 250)
     return () => clearTimeout(t)
-  }, [liveHL?.at]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [liveHL?.at, liveHL?.cueMode && cueSet?.size > 0]) // eslint-disable-line react-hooks/exhaustive-deps
   const [events, setEvents] = useState([])
   // Versleepte taken meteen op hun nieuwe plek tonen; na het verversen van de takenlijst valt dit weg
   const [taskPatch, setTaskPatch] = useState({})

@@ -535,8 +535,8 @@ const TOOLS = [
       remove: bool('Regel verwijderen') }) },
   { name: 'create_task', description: 'Nieuwe taak. Vraag eerst bevestiging (titel, dag, tijd/dagdeel). Geef een type mee (zie list_types, bv. Sport); zonder type kiest de server er een op basis van de titel (type_chosen_automatically). Geeft het volledige item terug.', inputSchema: S(taskProps, ['title']) },
   { name: 'update_task', description: 'Taak aanpassen of verplaatsen (alleen meegegeven velden; null wist een veld). Verplaatsen of inplannen: kijk eerst of er ruimte is (find_free_time of get_today voor die dag), verander alleen wat Fachri noemt (noemt hij geen dag of tijd, stel dan een moment voor dat past en vraag of het goed is), en zeg pas dat het gelukt is als de tool geslaagd is. Vraag eerst bevestiging.', inputSchema: S({ id: str('Taak-id'), ...taskProps }, ['id']) },
-  { name: 'complete_task', description: 'Taak afvinken (herhalende taak schuift door naar de volgende keer, streak telt mee) of met undo=true weer open zetten. Vraag eerst bevestiging.',
-    inputSchema: S({ id: str('Taak-id'), undo: bool('Afvinken ongedaan maken') }, ['id']) },
+  { name: 'complete_task', description: 'Taak afvinken (herhalende taak schuift door naar de volgende keer, streak telt mee) of met undo=true weer open zetten. date = voor welke dag (bv. een routine van gisteren na middernacht, zoals "Uitgaven beren" bij de avondafsluiting); standaard vandaag. Vraag eerst bevestiging.',
+    inputSchema: S({ id: str('Taak-id'), undo: bool('Afvinken ongedaan maken'), date: str('Voor welke dag YYYY-MM-DD (standaard vandaag; niet in de toekomst)') }, ['id']) },
   { name: 'delete_task', description: 'Taak definitief verwijderen. Vraag eerst bevestiging.', inputSchema: S({ id: str('Taak-id') }, ['id']), annotations: DEL },
   { name: 'create_event', description: 'Nieuw eigen agenda-item. Vraag eerst bevestiging. Geef een type mee (zie list_types, bv. Sport); zonder type kiest de server er een op basis van de titel. Geeft het volledige item terug (type, duur, reistijd, vertrektijd).', inputSchema: S(eventProps, ['title', 'date']) },
   { name: 'update_event', description: 'Eigen agenda-item aanpassen (alleen meegegeven velden). Werkt niet op feed-items (gebruik update_feed_event). Bij een herhalend item verandert de hele reeks. Vraag eerst bevestiging.',
@@ -547,7 +547,7 @@ const TOOLS = [
       all_day: bool('Hele dag'), type: str('Type (naam of key)'), hidden: bool('Verbergen'), note: str('Eigen notitie'), travel_before: num('Reistijd heen (min)'), travel_after: num('Reistijd terug (min)'), reset: bool('Terug naar origineel') }, ['id']) },
   { name: 'create_note', description: 'Nieuwe notitie (inhoud als platte tekst, bv. "- [ ] melk"). plan_date = notitie inplannen als taak op die dag (bv. boodschappenlijst voor zaterdag). Vraag eerst bevestiging.',
     inputSchema: S({ title: str('Titel (eerste regel)'), content: str('Inhoud'), folder: str('Mapnaam of id (leeg = Notities)'), ...planProps }, ['title']) },
-  { name: 'update_note', description: 'Notitie aanpassen. Stuur NIET de hele inhoud opnieuw voor kleine wijzigingen: gebruik check/uncheck (checklistpunt op tekst of regelnummer), '
+  { name: 'update_note', description: 'Fachri kijkt mee: roep EERST hypex_show aan met view note + id (notitie opent, nieuwe regels lichten op), dan pas update_note. Notitie aanpassen. Stuur NIET de hele inhoud opnieuw voor kleine wijzigingen: gebruik check/uncheck (checklistpunt op tekst of regelnummer), '
       + 'replace (stukje tekst vervangen), delete_lines of append. content = alles vervangen. Ook titel, map, vastzetten, afvinken. Geeft alleen een korte bevestiging terug. Vraag eerst bevestiging.',
     inputSchema: S({ id: str('Notitie-id'), title: str('Titel'), content: str('Nieuwe volledige inhoud (alleen voor grote wijzigingen)'), append: str('Regels om onderaan toe te voegen'),
       check: { type: 'array', items: { type: 'string' }, description: 'Checklistpunten afvinken: (deel van de) tekst of regelnummer, bv. "melk" of "3"' },
@@ -964,12 +964,44 @@ async function callTool(sb, uid, name, args = {}) {
     const { data: t } = await sb.from('tasks').select('*').eq('id', args.id).eq('user_id', uid).maybeSingle()
     need(t, 'Taak niet gevonden')
     const stamp = new Date().toISOString()
+    const forDay = optDate(args.date, 'date') || today
+    need(forDay <= today, 'date mag niet in de toekomst liggen')
+    // Routine voor een eerdere dag (bv. gisteren na middernacht): log op die dag, streak en volgende keer kloppend houden
+    if (t.recurrence && forDay < today) {
+      const { data: logs } = await sb.from('task_completions').select('id, day').eq('user_id', uid).eq('task_id', t.id).eq('day', forDay)
+      const last = t.last_completed_date || null
+      if (args.undo) {
+        need(logs?.length, `Deze routine is niet afgevinkt voor ${forDay}`)
+        await sb.from('task_completions').delete().eq('id', logs[0].id)
+        const upd = last === forDay ? { last_completed_date: prevOcc(forDay, t.recurrence, t.recurrence_days), streak: Math.max(0, (t.streak || 0) - 1) } : { streak: Math.max(0, (t.streak || 0) - 1) }
+        const { data, error } = await sb.from('tasks').update({ ...upd, updated_at: stamp }).eq('id', t.id).select().single()
+        if (error) throw new Error(error.message)
+        return { reopened: slimTask(data, types, today), routine: true, status: 'reopened', undone_for: forDay, streak: data.streak }
+      }
+      need(!logs?.length, `Al afgevinkt voor ${forDay}`)
+      let upd
+      if (!last || forDay > last) {
+        const continues = last && last === prevOcc(forDay, t.recurrence, t.recurrence_days)
+        const streak = continues ? (t.streak || 0) + 1 : 1
+        const nextAfter = nextOcc(forDay, t.recurrence, t.recurrence_days)
+        upd = { streak, best_streak: Math.max(t.best_streak || 0, streak), last_completed_date: forDay, date: t.date && t.date > nextAfter ? t.date : nextAfter }
+      } else {
+        // Gat in de reeks opvullen (bv. vandaag al gedaan, gisteren vergeten af te vinken)
+        const fills = forDay === prevOcc(last, t.recurrence, t.recurrence_days)
+        const streak = (t.streak || 0) + (fills ? 1 : 0)
+        upd = { streak, best_streak: Math.max(t.best_streak || 0, streak) }
+      }
+      const { data, error } = await sb.from('tasks').update({ ...upd, completed: false, updated_at: stamp }).eq('id', t.id).select().single()
+      if (error) throw new Error(error.message)
+      await sb.from('task_completions').insert({ user_id: uid, task_id: t.id, title: t.title || 'Taak', type_id: t.type_id || null, recurring: true, day: forDay, planned_date: null })
+      return { completed: slimTask(data, types, today), routine: true, status: 'done', done_for: forDay, next: data.date, streak: data.streak }
+    }
     const removeLog = async () => {
       const { data: last } = await sb.from('task_completions').select('id').eq('user_id', uid).eq('task_id', t.id).order('completed_at', { ascending: false }).limit(1)
       if (last?.[0]) await sb.from('task_completions').delete().eq('id', last[0].id)
     }
     const log = (plannedDate) => sb.from('task_completions').insert({ user_id: uid, task_id: t.id, title: t.title || 'Taak', type_id: t.type_id || null,
-      recurring: !!t.recurrence, day: today, planned_date: t.recurrence ? null : plannedDate })
+      recurring: !!t.recurrence, day: forDay, planned_date: t.recurrence ? null : plannedDate })
     if (t.recurrence) {
       let upd
       if (args.undo) {
@@ -1001,7 +1033,7 @@ async function callTool(sb, uid, name, args = {}) {
     const { data, error } = await sb.from('tasks').update(patch).eq('id', t.id).select().single()
     if (error) throw new Error(error.message)
     if (completing) await log(t.date || null); else await removeLog()
-    return { [completing ? 'completed' : 'reopened']: slimTask(data, types, today), status: completing ? 'done' : 'reopened', ...(completing ? { done_for: today } : {}) }
+    return { [completing ? 'completed' : 'reopened']: slimTask(data, types, today), status: completing ? 'done' : 'reopened', ...(completing ? { done_for: forDay } : {}) }
   }
   if (name === 'delete_task') {
     const { data, error } = await sb.from('tasks').delete().eq('id', args.id).eq('user_id', uid).select().maybeSingle()

@@ -38,7 +38,7 @@ const AREA = {
   create_note: 'notes', update_note: 'notes', delete_note: 'notes',
   log_focus_session: 'focus', update_focus_session: 'focus', save_focus_course: 'focus', save_course_date: 'focus',
   save_topic: 'focus', save_grade_part: 'focus', delete_focus_item: 'focus',
-  save_recap: 'recap',
+  save_recap: 'recap', log_life: 'life', update_life: 'life', delete_life: 'life',
   add_expense: 'geld', update_expense: 'geld', delete_expense: 'geld', process_bank_transaction: 'geld', sync_bank: 'geld', set_bank_rule: 'geld',
   log_trade: 'trading', delete_trade: 'trading', save_outlook: 'trading', update_trading_account: 'trading', log_money_stream: 'geld',
   update_budget_config: 'geld', fill_recurring_income: 'geld', manage_category: 'geld', update_savings_account: 'geld',
@@ -108,6 +108,8 @@ const TOOLS = [
         date: { type: 'string', description: 'YYYY-MM-DD (agenda: dag/week; geld: dag of begin van een periode)' },
         work: { type: 'string', enum: ['week', 'month'], description: 'dashboard: werkuren-kaart op week of maand (periode) zetten en oplichten (+ date = welke week/maand)' },
         to: { type: 'string', description: 'geld: einde van de periode (YYYY-MM-DD), bv. vorige week = date maandag + to zondag' },
+        steps: { type: 'array', description: 'agenda: items één voor één laten oplichten terwijl je praat, op volgorde van je say-tekst. Per stap de ids en het woord uit say waarbij ze oplichten, bv. [{ids:["feed:…"], word:"Digitaal"}, {ids:["task:…"], word:"VHDL"}]. Gebruik dit bij "wat heb ik vandaag/morgen" in plaats van ids; het woord moet letterlijk in say staan.',
+          items: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } }, word: { type: 'string' } } } },
         ids: { type: 'array', items: { type: 'string' }, description: 'Items oplichten. agenda: feed:<id>, event:<id> of task:<id> (een kale taak-id uit get_today mag ook); alle besproken items, niet alleen de eerste; taken: task:<id> (takenlijst); geld: uitgave-ids; focus: onderwerp/datum/sessie (naam of id)' },
         type: { type: 'string', description: 'agenda: alle items van dit type in beeld oplichten (Werk, School, Sport…)' },
         slot: { type: 'object', properties: { start: HM, end: HM }, description: 'agenda: tijdvak op date oplichten' },
@@ -167,6 +169,7 @@ async function callTool(uid, name, args = {}) {
       category: args.category ? String(args.category) : undefined, to: args.to || undefined,
       work: ['week', 'month'].includes(args.work) ? args.work : undefined,
       lines: Array.isArray(args.lines) ? args.lines.map(String).slice(0, 12) : undefined,
+      steps: Array.isArray(args.steps) ? args.steps.filter(st => st && Array.isArray(st.ids) && st.ids.length).slice(0, 20).map(st => ({ ids: st.ids.map(String).slice(0, 6), word: String(st.word || '').slice(0, 40) })) : undefined,
     } : null
     const ok = await broadcast(uid, [show, topicOf(args)])
     if (fallback) return { ok, let_op: `Geen id meegegeven: ${fallback} geopend. Geef de volgende keer het id van de ${fallback === 'notities' ? 'notitie' : 'taak'} mee.`, ...(args.say ? { nu: 'Spreek nu je say-tekst één keer uit.' } : {}) }

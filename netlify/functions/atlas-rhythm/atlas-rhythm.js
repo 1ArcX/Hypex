@@ -11,7 +11,7 @@ const rawEmail = process.env.VAPID_EMAIL || 'admin@example.com'
 if (process.env.VAPID_PUBLIC_KEY) webpush.setVapidDetails(rawEmail.startsWith('mailto:') ? rawEmail : `mailto:${rawEmail}`, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY)
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY)
 
-const WINDOW_MIN = 180 // later ontdekt (bv. net ingesteld) → niet meer sturen, alleen als gedaan markeren
+const WINDOW_MIN = 240 // later ontdekt (bv. net ingesteld) → niet meer sturen, alleen als gedaan markeren
 const hm = (t) => String(t || '').slice(0, 5)
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s)
 
@@ -71,20 +71,32 @@ async function run() {
     for (const kind of ['briefing', 'evening']) {
       const at = hm(s[`${kind}_time`])
       if (!s[`${kind}_on`] || s[`last_${kind}`] === today || nowHM < at) continue
-      await supabase.from('atlas_settings').update({ [`last_${kind}`]: today }).eq('user_id', s.user_id) // eerst markeren: nooit dubbel
-      if (nowMin - H.hmToMin(at) > WINDOW_MIN) continue
-      if (kind === 'briefing') {
-        const ctx = await atlas.getContext(supabase, s.user_id)
-        await send(s.user_id, { title: 'Goedemorgen Fachri ☀️', body: morningText(ctx, today), tag: 'atlas-briefing', url: '/?page=dashboard' })
-      } else {
-        const { data: recap } = await supabase.from('recaps').select('id').eq('user_id', s.user_id).eq('kind', 'day').eq('day', today).maybeSingle()
-        if (recap) continue // al ingevuld
-        const { count } = await supabase.from('task_completions').select('id', { count: 'exact', head: true }).eq('user_id', s.user_id).eq('day', today).eq('recurring', false)
-        const ctx = await atlas.getContext(supabase, s.user_id)
-        const open = Number((String(ctx.nu?.vandaag_nog || '').match(/(\d+) open taken/) || [])[1] || 0)
-        await send(s.user_id, { title: 'Dag afsluiten 🌙', body: `Tijd voor je dagrecap: ${count || 0} taken af${open ? `, ${open} nog open` : ''}. Even afsluiten en morgen klaarzetten?`, tag: 'atlas-evening', url: '/?page=recap' })
-      }
-      sent.push(`${kind}:${s.user_id}`)
+      const mark = () => supabase.from('atlas_settings').update({ [`last_${kind}`]: today }).eq('user_id', s.user_id)
+      if (nowMin - H.hmToMin(at) > WINDOW_MIN) { await mark(); continue } // te laat ontdekt: niet meer sturen
+      try {
+        if (kind === 'briefing') {
+          const ctx = await atlas.getContext(supabase, s.user_id, { light: true })
+          const body = morningText(ctx, today)
+          // Ook in de app terug te lezen (dashboard, BriefingCard): tikken op de melding laat dan echt iets zien
+          await supabase.from('app_cache').upsert({ key: `atlas_briefing:${s.user_id}`, data: { day: today, title: 'Goedemorgen Fachri ☀️', body,
+            ...(ctx.bericht_van_gisteren ? { bericht: ctx.bericht_van_gisteren.text } : {}), ...(ctx.quote_van_vandaag ? { quote: { text: ctx.quote_van_vandaag.text, door: ctx.quote_van_vandaag.door } } : {}) }, fetched_at: new Date().toISOString() }, { onConflict: 'key' })
+          await mark()
+          await send(s.user_id, { title: 'Goedemorgen Fachri ☀️', body: cut(body, 230), tag: 'atlas-briefing', url: '/?page=dashboard&briefing=1' })
+        } else {
+          const { data: recap } = await supabase.from('recaps').select('id').eq('user_id', s.user_id).eq('kind', 'day').eq('day', today).maybeSingle()
+          if (recap) { await mark(); continue } // al ingevuld
+          // Nog aan het werk of in een les (bv. Regiecentrale tot 23:30)? Dan wachten tot het afgelopen is (cron probeert elk kwartier opnieuw)
+          const types = await H.loadTypes(supabase, s.user_id)
+          const agenda = await H.loadAgenda(supabase, s.user_id, types, today, today).catch(() => [])
+          const busy = agenda.find(x => !x.hidden && !x.all_day && +x.start <= Date.now() && +x.end > Date.now() + 10 * 60000)
+          if (busy) { sent.push(`wacht:${s.user_id}:${busy.title}`); continue }
+          const { count } = await supabase.from('task_completions').select('id', { count: 'exact', head: true }).eq('user_id', s.user_id).eq('day', today).eq('recurring', false)
+          const { count: bankNew } = await supabase.from('bank_transactions').select('id', { count: 'exact', head: true }).eq('user_id', s.user_id).eq('status', 'new')
+          await mark()
+          await send(s.user_id, { title: 'Dag afronden 🌙', body: `Vijf minuten: ${bankNew ? `${bankNew} uitgave(n) verwerken` : 'je uitgaven'} en je dagrecap (${count || 0} taken af). Open Atlas of tik hier.`, tag: 'atlas-evening', url: '/?page=recap' })
+        }
+        sent.push(`${kind}:${s.user_id}`)
+      } catch (e) { console.error('[atlas-rhythm]', kind, e.message) } // niet gemarkeerd: volgend kwartier opnieuw
     }
   }
   return { statusCode: 200, body: JSON.stringify({ sent }) }
