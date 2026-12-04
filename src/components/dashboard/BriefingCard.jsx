@@ -22,7 +22,7 @@ export default function BriefingCard({ userId }) {
   const close = () => { setHidden(true); try { localStorage.setItem(DISMISS_KEY, todayISO()) } catch { /* */ } }
   return (
     <Card glow="accent" className="briefing-card">
-      <CardHeader icon={Sun} title={b.title || 'Ochtendbriefing'} action={<IconButton label="Briefing verbergen" onClick={close}><X size={15} /></IconButton>} />
+      <CardHeader icon={Sun} title={b.title || 'Ochtendbriefing'} action={<IconButton icon={X} label="Briefing verbergen" onClick={close} />} />
       <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>{b.body}</p>
       {b.bericht && (
         <blockquote className="briefing-quote">
