@@ -1,11 +1,12 @@
+import { PUBLIC_CONFIG } from '../../publicConfig'
 // Spotify Web API — OAuth PKCE volledig in de browser (geen server nodig), tokens in localStorage.
 // VITE_SPOTIFY_CLIENT_ID en VITE_SPOTIFY_REDIRECT_URI staan in .env.
 //
 // API-stand feb 2026: opslaan/checken via /me/library (uris), playlist-nummers via /playlists/{id}/items
 // (alleen eigen playlists), zoeken max. 10 per type, geen top-tracks per artiest meer.
 
-const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID
-const REDIRECT_URI = import.meta.env.VITE_SPOTIFY_REDIRECT_URI
+const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || PUBLIC_CONFIG.VITE_SPOTIFY_CLIENT_ID
+const REDIRECT_URI = import.meta.env.VITE_SPOTIFY_REDIRECT_URI || PUBLIC_CONFIG.VITE_SPOTIFY_REDIRECT_URI
 const API = 'https://api.spotify.com/v1'
 
 export const SCOPES = [
