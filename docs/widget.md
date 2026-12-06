@@ -25,7 +25,7 @@ Je hoort JSON te zien met `date`, `items`, `overdue`, enz. (401 = verkeerde toke
 
 ## 3. Scriptable instellen
 1. Installeer **Scriptable** (gratis, App Store).
-2. Nieuw script → plak de inhoud van [`widget-scriptable.js`](widget-scriptable.js).
+2. Nieuw script → plak de inhoud van [`widgets/widget.js`](../widgets/widget.js) (of `widget-agenda.js` / `widget-geld.js`).
 3. Vul bovenin `BASE`, `TOKEN` en `APP_URL` in.
 4. Beginscherm → widget toevoegen → **Scriptable** (medium) → kies dit script.
 

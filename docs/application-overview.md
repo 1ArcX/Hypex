@@ -138,7 +138,7 @@ A self-contained budget app (TypeScript) with its own tab bar:
   (user management, push test, enabling the work tab).
 - **XP system:** completing tasks, focus sessions and (inactive) gym workouts award XP.
 - **Version check:** shows when a new deployment is available.
-- **iOS home-screen widgets** via the Scriptable app (tasks/agenda and money), see [WIDGET.md](../WIDGET.md).
+- **iOS home-screen widgets** via the Scriptable app (tasks/agenda and money), see [widget.md](widget.md).
 
 ### 2.11 Inactive features
 The code for these pages still exists but they are hidden from navigation: **School** (Magister grades,

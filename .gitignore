@@ -1,5 +1,24 @@
+# Dependencies & builds
 node_modules
 dist
+desktop/src-tauri/target
+
+# Geheimen: nooit committen (alleen .env.example met lege/voorbeeldwaarden)
 .env
-# Local Netlify folder
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Lokaal / per apparaat
 .netlify
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+*.log
+
+# Losse experimenten en media (niet voor GitHub)
+test-*.cjs
+test-*.js
+scratch/
+jarvis-videos/
