@@ -1,5 +1,5 @@
 import React from 'react'
-import { Home, Timer, Calendar, GraduationCap, CheckSquare, Flame, FileText, Briefcase, Settings, Shield, LogOut, RefreshCw, BarChart2, Dumbbell, Wallet, Search, NotebookPen, LineChart } from 'lucide-react'
+import { Home, Timer, Calendar, GraduationCap, CheckSquare, Flame, FileText, Briefcase, Settings, Shield, LogOut, RefreshCw, BarChart2, Dumbbell, Wallet, Search, NotebookPen, LineChart, Utensils } from 'lucide-react'
 import VersionChecker from './VersionChecker'
 import { CountBadge, Pill } from './ui'
 import { LiveOrb } from '../live/LiveHud'
@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   // { id: 'school', Icon: GraduationCap, label: 'School' },  // INACTIVE
   // { id: 'gewoontes', Icon: Flame, label: 'Gewoontes' },  // INACTIVE
   // { id: 'gym', Icon: Dumbbell, label: 'Gym' },  // INACTIVE
+  { id: 'voeding',      Icon: Utensils,       label: 'Voeding'      },
   { id: 'notities',     Icon: FileText,       label: 'Notities'     },
   { id: 'statistieken', Icon: BarChart2,      label: 'Statistieken' },
 ]

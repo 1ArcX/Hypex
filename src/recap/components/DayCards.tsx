@@ -9,6 +9,7 @@ import { useYearExpenses } from '../../geld/hooks/useYearExpenses'
 import { useBudgetStats } from '../../geld/hooks/useBudgetStats'
 import { fmt } from '../../geld/lib/format'
 import type { DayDetails } from '../hooks/useDayDetails'
+import { targetsOf } from '../../nutrition/lib/targets'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SLEEP = /(slapen|slaap|sleep|nachtrust)/i
@@ -161,33 +162,40 @@ export function StudyCard({ details }: { details: DayDetails }) {
 
 /** Sport & eten van die dag, gelogd via Atlas (life_logs). Verborgen als er niets is of de tabel nog niet bestaat. */
 export function LifeCard({ userId, day }: { userId: string; day: string }) {
-  const [rows, setRows] = useState<any[] | null>(null)
+  const [data, setData] = useState<{ sport: any[]; meals: any[]; targets: any } | null>(null)
   const [tick, setTick] = useState(0)
-  // Atlas logt via de connector (log_life) → Hypex Live stuurt 'refreshLife', dan meteen opnieuw ophalen
+  // Atlas logt via de connector (log_food / log_life) → Hypex Live stuurt 'refreshLife', dan meteen opnieuw ophalen
   useEffect(() => { const on = () => setTick(t => t + 1); window.addEventListener('refreshLife', on); return () => window.removeEventListener('refreshLife', on) }, [])
   useEffect(() => {
     let off = false
-    supabase.from('life_logs').select('kind, text, minutes, protein_g').eq('user_id', userId).eq('day', day).order('created_at')
-      .then(({ data, error }) => { if (!off) setRows(error ? [] : data || []) })
+    Promise.all([
+      supabase.from('life_logs').select('kind, text, minutes, protein_g').eq('user_id', userId).eq('day', day).order('created_at'),
+      supabase.from('food_logs').select('name, kcal, protein, carbs, fat').eq('user_id', userId).eq('day', day).order('created_at'),
+      supabase.from('nutrition_profile').select('*').eq('user_id', userId).maybeSingle(),
+    ]).then(([life, food, prof]) => {
+      if (off) return
+      const l = life.data || []
+      // Voeding: food_logs (fase 4); zonder die tabel de oude maaltijdregels uit life_logs
+      const meals = food.error ? l.filter((r: any) => r.kind === 'meal').map((r: any) => ({ name: r.text, protein: r.protein_g || 0, kcal: 0 })) : food.data || []
+      setData({ sport: l.filter((r: any) => r.kind === 'sport'), meals, targets: prof.error ? null : targetsOf(prof.data) })
+    })
     return () => { off = true }
   }, [userId, day, tick])
-  if (rows === null) return null
-  if (!rows.length) return (
-    <Card>
-      <CardHeader icon={Dumbbell} title="Sport & eten" />
-      <p className="t-meta" style={{ margin: 0 }}>Nog niets gelogd voor deze dag. Vertel Atlas wat je at of trainde.</p>
-    </Card>
-  )
-  const sport = rows.filter(r => r.kind === 'sport'), meals = rows.filter(r => r.kind === 'meal')
-  const protein = meals.reduce((a, m) => a + (m.protein_g || 0), 0)
+  if (!data) return null
+  const { sport, meals, targets } = data
+  const kcal = meals.reduce((a, m) => a + (Number(m.kcal) || 0), 0), protein = meals.reduce((a, m) => a + (Number(m.protein) || 0), 0)
+  const hit = targets ? kcal >= targets.kcal * 0.9 && protein >= targets.protein_g * 0.9 : null
   return (
     <Card>
-      <CardHeader icon={Dumbbell} title="Sport & eten" action={protein ? <span className="rc-hint tnum">~{protein} g eiwit</span> : undefined} />
-      <ul className="rc-hourlist">
-        {sport.map((r, i) => <li key={'s' + i}><i style={{ background: 'var(--c-success)' }} />{r.text}{r.minutes ? <b className="tnum">{r.minutes} min</b> : null}</li>)}
-        {meals.map((r, i) => <li key={'m' + i}><i style={{ background: 'var(--accent)' }} />{r.text}{r.protein_g ? <b className="tnum">{r.protein_g} g</b> : null}</li>)}
-      </ul>
-      {!sport.length && <p className="t-meta" style={{ margin: '6px 0 0' }}>Nog niet gesport.</p>}
+      <CardHeader icon={Dumbbell} title="Sport & eten" action={meals.length ? <span className="rc-hint tnum">{Math.round(kcal)}{targets ? ` / ${targets.kcal}` : ''} kcal · {Math.round(protein)}{targets ? ` / ${targets.protein_g}` : ''} g eiwit</span> : undefined} />
+      {!sport.length && !meals.length ? <p className="t-meta" style={{ margin: 0 }}>Nog niets gelogd voor deze dag. Vertel Atlas wat je at of trainde.</p> : (
+        <ul className="rc-hourlist">
+          {sport.map((r, i) => <li key={'s' + i}><i style={{ background: 'var(--c-success)' }} />{r.text}{r.minutes ? <b className="tnum">{r.minutes} min</b> : null}</li>)}
+          {meals.map((r, i) => <li key={'m' + i}><i style={{ background: 'var(--accent)' }} />{r.name}<b className="tnum">{r.kcal ? `${Math.round(r.kcal)} kcal · ` : ''}{Math.round(r.protein || 0)} g</b></li>)}
+        </ul>
+      )}
+      {targets && meals.length > 0 && <p className="t-meta" style={{ margin: '6px 0 0', color: hit ? 'var(--c-success)' : undefined }}>{hit ? 'Voedingsdoel gehaald.' : `Nog ${Math.max(0, Math.round(targets.kcal - kcal))} kcal en ${Math.max(0, Math.round(targets.protein_g - protein))} g eiwit tot je doel.`}</p>}
+      {!sport.length && (meals.length > 0) && <p className="t-meta" style={{ margin: '6px 0 0' }}>Nog niet gesport.</p>}
     </Card>
   )
 }

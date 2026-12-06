@@ -59,13 +59,14 @@ const HypexAIPage = lazy(() => import('./pages/HypexAIPage'))
 const FocusPage = lazy(() => import('./focus/FocusPage'))
 const RecapPage = lazy(() => import('./recap/RecapPage'))
 const TradingPage = lazy(() => import('./trading/TradingPage'))
+const NutritionPage = lazy(() => import('./nutrition/NutritionPage'))
 
 const ADMIN_EMAIL = 'zhafirfachri@gmail.com'
 
 const PAGE_NAMES = {
   dashboard: 'Home', agenda: 'Agenda', taken: 'Taken',
   focus: 'Focus', recap: 'Recap', pomodoro: 'Pomodoro', school: 'School',
-  gewoontes: 'Gewoontes', gym: 'Gym', notities: 'Notities', statistieken: 'Statistieken', jumbo: 'Jumbo', geld: 'Geld', trading: 'Trading', hypexai: 'Hypex AI',
+  gewoontes: 'Gewoontes', gym: 'Gym', notities: 'Notities', statistieken: 'Statistieken', jumbo: 'Jumbo', geld: 'Geld', trading: 'Trading', voeding: 'Voeding', hypexai: 'Hypex AI',
 }
 
 const PAGE_ORDER = ['dashboard', 'agenda', 'taken', 'focus', 'recap', 'school', 'gewoontes', 'notities', 'statistieken']
@@ -665,7 +666,7 @@ export default function App() {
       handleSetActivePage('geld')
       if (p.section?.length) spotlight(p.section)
       return
-    } else if (['dashboard', 'taken', 'focus', 'recap', 'notities'].includes(view)) {
+    } else if (['dashboard', 'taken', 'focus', 'recap', 'notities', 'voeding'].includes(view)) {
       if (view === 'notities' && p.folder) useLiveStore.getState().setShow({ view: 'notities', folder: p.folder })
       // Werkuren week/maand: WorkHoursCard zet zelf de weergave; kaart oplichten
       if (view === 'dashboard' && p.work) {
@@ -701,6 +702,7 @@ export default function App() {
       else if (area === 'recap') import('./recap/store/recapStore').then(m => { const s = m.useRecapStore.getState(); if (s.loaded) s.load(user.id, true) }).catch(() => {})
       else if (area === 'trading') window.dispatchEvent(new Event('refreshTrading'))
       else if (area === 'life') window.dispatchEvent(new Event('refreshLife'))
+      else if (area === 'nutrition') { window.dispatchEvent(new Event('refreshNutrition')); window.dispatchEvent(new Event('refreshLife')) }
       else if (area === 'geld') import('./geld/store/geldStore').then(m => m.useGeldStore.getState().refresh()).catch(() => {})
     },
     onShow: showLive,
@@ -723,6 +725,7 @@ export default function App() {
       }
       // Focus aangepast (sessie, vak, onderwerp, datum, cijfer) → dat vak open met het onderdeel (of de sectie) opgelicht
       if (c.area === 'life' && c.action !== 'deleted') { showLive({ view: 'recap', tab: 'Vandaag', section: ['Sport & eten'] }); return }
+      if (c.area === 'nutrition' && c.action !== 'deleted') { showLive({ view: 'voeding' }); return }
       if (c.area === 'focus') {
         const gone = c.action === 'deleted' && it.type === 'course'
         showLive({ view: 'focus', course: gone ? null : it.course, tab: gone || !it.course ? (it.type === 'session' ? 'Overzicht' : 'Vakken') : null,
@@ -1243,6 +1246,10 @@ export default function App() {
 
             {activePage === 'jumbo' && (isAdmin || userProfile?.werk_tab) && (
               <JumboPage isAdmin={isAdmin || !!userProfile?.werk_tab} userId={user?.id} />
+            )}
+
+            {activePage === 'voeding' && (
+              <NutritionPage userId={user.id} />
             )}
 
             {activePage === 'trading' && isAdmin && (

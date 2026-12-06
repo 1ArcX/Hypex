@@ -9,6 +9,7 @@ import SpotifyWidget from '../components/SpotifyWidget'
 import GeldMiniWidget from '../components/dashboard/GeldMiniWidget'
 import TodayFocusCard from '../components/dashboard/TodayFocusCard'
 import BriefingCard from '../components/dashboard/BriefingCard'
+import NutritionCard from '../components/dashboard/NutritionCard'
 import WorkHoursCard, { useWorkHours } from '../components/dashboard/WorkHoursCard'
 import { useTodayItems, useNextEvent, useCurrentItem, useMinuteTick } from '../components/dashboard/useToday'
 import { Card, CardHeader, CardLink, ListRow, Pill, IconButton } from '../components/ui'
@@ -105,7 +106,7 @@ export default function DashboardPage({
   }, [tall, tasks, calendarEvents, magisterLessons])
 
   const showRain = homeRain && !rainHidden && Math.max(...homeRain.map(d => d.precip)) > 0.1
-  const widgetCount = isAdmin ? 1 : 0 // Spotify staat los (desktop: groot rechts, mobiel: onderaan)
+  const widgetCount = (isAdmin ? 1 : 0) + 1 // Geld (admin) + Voeding; Spotify staat los (desktop: groot rechts, mobiel: onderaan)
   // Desktop liggend: Werkuren in de kolom links naast Spotify (vult de ruimte onder Geld)
   const workInStack = isDesktop && !vp.portrait && work.visible
   const stackCount = widgetCount + (workInStack ? 1 : 0)
@@ -179,6 +180,7 @@ export default function DashboardPage({
             {stackCount > 0 && (
               <div className="dash-media__stack">
                 {isAdmin && <GeldMiniWidget userId={userId} onOpen={() => onNavigate('geld')} />}
+                <NutritionCard userId={userId} onOpen={() => onNavigate('voeding')} />
                 {workInStack && <WorkHoursCard work={work} onOpenAgenda={d => onNavigateToAgenda?.(d)} />}
               </div>
             )}
@@ -187,6 +189,7 @@ export default function DashboardPage({
         ) : widgetCount > 0 && (
           <section className="dash-widgets" style={{ '--cols': widgetCount, '--cols-md': Math.min(widgetCount, 3) }} aria-label="Widgets">
             {isAdmin && <GeldMiniWidget userId={userId} onOpen={() => onNavigate('geld')} />}
+            <NutritionCard userId={userId} onOpen={() => onNavigate('voeding')} />
           </section>
         )}
 

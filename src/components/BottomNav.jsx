@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Home, Calendar, CheckSquare, Timer, MoreHorizontal, GraduationCap, Flame, FileText, Briefcase, BarChart2, Dumbbell, Wallet, NotebookPen, LineChart } from 'lucide-react'
+import { Home, Calendar, CheckSquare, Timer, MoreHorizontal, GraduationCap, Flame, FileText, Briefcase, BarChart2, Dumbbell, Wallet, NotebookPen, LineChart, Utensils } from 'lucide-react'
 
 const PRIMARY_TABS = [
   { id: 'dashboard', Icon: Home,          label: 'Home'      },
@@ -13,6 +13,7 @@ const SHEET_BASE = [
   // { id: 'school', Icon: GraduationCap, label: 'School' },  // INACTIVE
   { id: 'focus',        Icon: Timer,         label: 'Focus' },
   { id: 'recap',        Icon: NotebookPen,   label: 'Recap' },
+  { id: 'voeding',      Icon: Utensils,      label: 'Voeding' },
   { id: 'statistieken', Icon: BarChart2,     label: 'Stats'    },
   // { id: 'gym', Icon: Dumbbell, label: 'Gym' },  // INACTIVE
 ]

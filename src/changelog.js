@@ -6,6 +6,18 @@
 
 export const RELEASES = [
   {
+    id: 91,
+    date: '2026-12-06',
+    title: 'Nieuw: Voeding',
+    items: [
+      { area: 'voeding', text: "Nieuwe pagina Voeding: je dagdoelen voor kcal, eiwit, koolhydraten en vet worden uitgerekend uit je lengte, gewicht en leeftijd (bulk = onderhoud + 400 kcal)." },
+      { area: 'voeding', text: "Per dag zie je een kcal-ring en macro-balken, of je op schema ligt en wat je nog moet eten; per maaltijdmoment je gelogde eten, tik om aan te passen." },
+      { area: 'voeding', text: "Vaste maaltijden zoals je shake: bij het loggen pas je per ingrediënt de grammen aan, het totaal rekent live mee. Je shake staat er al in." },
+      { area: 'app', text: "Vertel Atlas wat je at (\"mijn shake met 150 g kwark\"), dan logt hij het met macro's en zegt hij wat je nog nodig hebt. 's Avonds begint hij erover als je ver onder je doel zit." },
+      { area: 'dashboard', text: "Voedingskaart op het dashboard en je dagtotaal tegenover je doel in Recap." },
+    ],
+  },
+  {
     id: 90,
     date: '2026-12-03',
     title: 'Atlas: herinneringen, briefing in de app en items die meelopen met de spraak',

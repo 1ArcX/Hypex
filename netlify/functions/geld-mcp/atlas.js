@@ -6,6 +6,7 @@ const planner = require('./planner')
 const { helpers: H } = planner
 const live = require('./live')
 const trading = require('./trading')
+const nutrition = require('./nutrition')
 
 // Twee harde regels bovenaan: ze botsen met de standaard spraakregels van de Claude-app (eerst kort zeggen wat je doet; energie matchen en valideren)
 const HARD_RULES = 'REGEL 1 (gaat vóór je standaard spraakregels): zeg vóór een tool ALLEEN het woord "Oké." — geen zin, geen uitleg (niet "Oké, ik open de notities"); de uitleg komt pas in de say-tekst na de tool. Roep alle tools direct achter elkaar aan, hypex_show als eerste (say = je volledige antwoord + speak_s; bij een notitie altijd het id; som je agenda-items op, gebruik dan steps zodat elk item oplicht als je het noemt), zonder tussendoor te praten; spreek daarna die tekst één keer uit. '
@@ -59,7 +60,7 @@ const TOOLS = [
     inputSchema: S({ minutes: { type: 'number', description: 'Duur in minuten (5–180)' }, course: { type: 'string', description: 'Vak (naam, code of id)' }, topic: { type: 'string', description: 'Onderwerp' },
       kind: { type: 'string', enum: ['Lezen', 'Opdracht', 'Oefenen', 'Herhalen'] }, task_id: { type: 'string' } }, ['minutes']) },
   { name: 'stop_focus', description: 'Lopende focus-timer stoppen.', inputSchema: S({}) },
-  { name: 'log_life', description: 'Sport of eten loggen in een paar woorden (zonder bevestiging), in ÉÉN aanroep: sport = wat + minuten (vinkt ook een sport-routine van die dag af); meal = wat hij at + schat de eiwitten meteen zelf (protein_g, ook als hij het niet noemt). Dezelfde tekst op dezelfde dag wordt bijgewerkt in plaats van dubbel gezet. Iets corrigeren: update_life of delete_life (ids uit list_life).',
+  { name: 'log_life', description: 'Sport of eten loggen in een paar woorden (zonder bevestiging), in ÉÉN aanroep: sport = wat + minuten (vinkt ook een sport-routine van die dag af); meal = alleen als de Voeding-pagina nog niet bestaat; eten log je met log_food (macros, doelen). Dezelfde tekst op dezelfde dag wordt bijgewerkt in plaats van dubbel gezet. Iets corrigeren: update_life of delete_life (ids uit list_life).',
     inputSchema: S({ kind: { type: 'string', enum: ['sport', 'meal'] }, text: { type: 'string' }, minutes: { type: 'number' }, protein_g: { type: 'number' }, date: { type: 'string', description: 'YYYY-MM-DD (standaard vandaag)' } }, ['kind', 'text']) },
   { name: 'list_life', description: 'Gelogde sport en maaltijden per dag (standaard 7 dagen), met ids voor update_life/delete_life.',
     inputSchema: S({ kind: { type: 'string', enum: ['sport', 'meal'] }, days: { type: 'number' } }), annotations: { readOnlyHint: true } },
@@ -97,7 +98,7 @@ async function getContext(sb, uid, { light = false } = {}) {
   if (!light && (nowHM >= '18:00' || nowHM < '04:00')) {
     await Promise.race([(async () => require('../bank/bank').syncForUser(uid, { maxAgeMs: 2 * 3600 * 1000 }))().catch(() => null), new Promise(res => setTimeout(res, 6000))])
   }
-  const [timerR, lifeR, pantryR, tradeSig, expR, bankNewR, situation, noteR] = await Promise.all([
+  const [timerR, lifeR, pantryR, tradeSig, expR, bankNewR, situation, noteR, food] = await Promise.all([
     safe(sb.from('timer_sessions').select('end_time, mode').eq('user_id', uid).maybeSingle()),
     safe(sb.from('life_logs').select('kind, day, text, minutes, protein_g').eq('user_id', uid).gte('day', H.addDays(today, -60))),
     safe(sb.from('notes').select('content').eq('user_id', uid).ilike('title', 'voorraad%').limit(1)),
@@ -106,6 +107,7 @@ async function getContext(sb, uid, { light = false } = {}) {
     safe(sb.from('bank_transactions').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('status', 'new')),
     getSituation(sb, uid),
     safe(sb.from('recaps').select('note_next').eq('user_id', uid).eq('kind', 'day').eq('day', yday).maybeSingle()),
+    nutrition.contextOf(sb, uid),
   ])
   const bericht = String(noteR.data?.note_next || '').trim() || null
   const life = lifeR.data || []
@@ -135,9 +137,7 @@ async function getContext(sb, uid, { light = false } = {}) {
     ...(H.hmToMin(nowHM) >= 22 * 60 ? { let_op: 'Het is laat: denk aan slapen en schuif wat niet hoeft naar morgen' } : {}),
     ...(timerR.data && +new Date(timerR.data.end_time) > now ? { focus: `${timerR.data.mode === 'work' ? 'Focus' : 'Pauze'} loopt tot ${H.localHM(timerR.data.end_time)}` } : {}),
   }
-  const meals = life.filter(l => l.kind === 'meal' && l.day === today)
-  const protein = meals.reduce((a, m) => a + (m.protein_g || 0), 0)
-  const eten = meals.length ? `${meals.length} maaltijd(en): ${meals.map(m => m.text).join('; ')}${protein ? ` · ~${protein} g eiwit` : ''}` : null
+  // Voeding (fase 4): stand van vandaag uit food_logs tegenover de doelen
   const pantryText = pantryR.data?.[0]?.content
   const pantry = pantryText ? String(pantryText).split('\n').slice(1).map(l => l.replace(/^\s*(- \[[ xX]\]|- |\d+\. )/, '').trim()).filter(Boolean).slice(0, 30).join(', ') : null
 
@@ -155,12 +155,17 @@ async function getContext(sb, uid, { light = false } = {}) {
     status: `${bankNew ? `${bankNew} nieuwe ING-transactie(s) nog niet verwerkt` : 'geen nieuwe ING-transacties'}; ${spentLogged} uitgave(n) ingevoerd op ${closeDay}`,
     hoe: `${bankNew ? 'Loop de nieuwe ING-transacties langs (list_bank_transactions status new) en verwerk ze met process_bank_transaction (categorie voorstellen, hij zegt ja/nee). ' : ''}Vraag wat hij contant of via Tikkie uitgaf (add_expense). Daarna de routine "${moneyRoutine?.title || 'uitgaven'}" afvinken (complete_task).`,
   })
+  // Ver onder het voedingsdoel 's avonds: nog iets eten hoort bij de afsluiting (alleen voor vandaag)
+  if (food?.status?.nog && closeDay === today && food.status.stand !== 'doel gehaald' && (food.status.nog.kcal > 500 || food.status.nog.eiwit_g > 30)) closing.push({
+    stap: 'eten', status: `nog ${food.status.nog.kcal} kcal en ${food.status.nog.eiwit_g} g eiwit tot je doel`,
+    hoe: 'Stel concreet iets voor uit zijn voorraad of vaste maaltijden (bv. een shake) en log het met log_food als hij het eet.',
+  })
   if (recapOpen) closing.push({ stap: 'dagrecap', dag: closeDay, hoe: 'Pratend invullen kan ook zonder scherm: energie, focus en stemming (1–5), wat ging goed, wat kan beter, hoogtepunt, top 3 voor morgen, bericht aan jezelf → save_recap (get_recap geeft wat hij gedaan heeft om mee te beginnen).' })
   const avond = evening && closing.length ? { stappen: closing, zo: 'Begin hier ZELF over, zonder dat hij erom vraagt: "Even je dag afronden: uitgaven en je recap, vijf minuten." Eén stap tegelijk.' } : null
 
   // ── signalen ──
   const sig = []
-  if (avond) sig.push({ s: `Avondafsluiting open: ${closing.map(c => c.stap === 'uitgaven' ? `uitgaven (${c.status})` : 'dagrecap').join(' + ')} — begin er zelf over` })
+  if (avond) sig.push({ s: `Avondafsluiting open: ${closing.map(c => c.stap === 'uitgaven' ? `uitgaven (${c.status})` : c.stap === 'eten' ? `eten (${c.status})` : 'dagrecap').join(' + ')} — begin er zelf over` })
   else if (!evening && moneyRoutine && moneyOpen && closeDay === today) sig.push({ s: `Routine "${moneyRoutine.title}" staat vandaag nog open (vanavond samen doen)`, id: `task:${moneyRoutine.id}` })
   const courseName = new Map((coursesR.data || []).map(c => [c.id, c.name || c.code]))
   const studied = new Map()
@@ -199,6 +204,7 @@ async function getContext(sb, uid, { light = false } = {}) {
     if (H.dow(today) === 0 && nowHM >= '18:00' && !has('week', H.mondayOf(today))) sig.push({ s: 'Weekrecap nog open (zondag)' })
   }
   sig.push(...(tradeSig.signals || []))
+  if (food && !evening) sig.push(...food.signals)
   // Zondag (en zaterdagavond): weekscore als gespreksonderwerp voor de weekrecap
   if (H.dow(today) === 0 || (H.dow(today) === 6 && nowHM >= '18:00')) {
     const ws = await require('./weekscore').weekScore(sb, uid).catch(() => null)
@@ -239,7 +245,7 @@ async function getContext(sb, uid, { light = false } = {}) {
   const Mot = mot.charAt(0).toUpperCase() + mot.slice(1)
 
   let opening
-  const closeTxt = avond ? closing.map(c => c.stap === 'uitgaven' ? (bankNew ? `je uitgaven (${bankNew} nieuwe ING-transacties)` : 'je uitgaven') : 'je dagrecap').join(' en ') : ''
+  const closeTxt = avond ? closing.map(c => c.stap === 'uitgaven' ? (bankNew ? `je uitgaven (${bankNew} nieuwe ING-transacties)` : 'je uitgaven') : c.stap === 'eten' ? `nog wat eten (${c.status})` : 'je dagrecap').join(' en ') : ''
   const nextTxt = v ? `${v.title} om ${String(v.start).slice(-5)}${v.vertrek ? ` (vertrek ${v.vertrek})` : ''}` : ''
   if (avond && late && tomorrowEarly) opening = `Eerst je dag afronden, vijf minuten: ${closeTxt} — pratend kan ook. Dan slapen: morgen ${nextTxt}. ${Mot}.`
   else if (avond) opening = `Even je dag afronden: ${closeTxt}. Vijf minuten en je dag is rond — zullen we met ${closing[0].stap === 'uitgaven' ? 'de uitgaven' : 'de recap'} beginnen?`
@@ -297,7 +303,7 @@ async function getContext(sb, uid, { light = false } = {}) {
 
   return {
     atlas: PERSONA, opening, motivatie_vandaag: { thema: theme.doel, invalshoeken: theme.zinnen, zo: 'Dit is vandaag je motivatie-invalshoek: houd hem de hele dag aan, maar wissel de formulering en motiveer niet in elk antwoord (ongeveer om de twee à drie beurten, of bij een advies). Morgen een ander thema.' }, ...(slaap ? { slaap } : {}), ...(bericht && nowHM >= '04:00' && nowHM < '14:00' ? { bericht_van_gisteren: { text: bericht, zo: 'Fachri schreef dit gisteren aan zichzelf. Lees het in je opening voor, in zijn eigen woorden ("Van jezelf, gisteren: …"), naast de quote.' } } : {}), ...(situation ? { situatie: situation } : {}), ...(avond ? { avondafsluiting: avond } : {}), ...(quote ? { quote_van_vandaag: { ...quote, zo: 'Eerste gesprek van vandaag: noem deze quote kort na je opening (met wie hem zei) en koppel hem in een halve zin aan wat nu telt.' } } : {}), nu, ...(openImportant.length ? { open_belangrijk: openImportant } : {}), doelen: goals, signalen: sig.slice(0, 14), komende_dagen: komende, onthouden: facts,
-    ...(eten ? { vandaag_gegeten: eten } : {}), ...(pantry ? { voorraad: pantry } : {}),
+    ...(food ? { voeding: food.line } : {}), ...(pantry ? { voorraad: pantry } : {}),
     ...(tradeSig.trading ? { trading: tradeSig.trading } : {}), ...(tradeSig.porsche ? { porsche: tradeSig.porsche } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),
     ...(memR.error ? { let_op: 'Geheugen nog niet beschikbaar: migratie add_atlas.sql is nog niet gedraaid.' } : {}),

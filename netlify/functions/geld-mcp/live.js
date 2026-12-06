@@ -39,6 +39,7 @@ const AREA = {
   log_focus_session: 'focus', update_focus_session: 'focus', save_focus_course: 'focus', save_course_date: 'focus',
   save_topic: 'focus', save_grade_part: 'focus', delete_focus_item: 'focus',
   save_recap: 'recap', log_life: 'life', update_life: 'life', delete_life: 'life',
+  log_food: 'nutrition', update_food_log: 'nutrition', delete_food_log: 'nutrition', save_meal_template: 'nutrition', set_nutrition_profile: 'nutrition', log_weight: 'nutrition',
   add_expense: 'geld', update_expense: 'geld', delete_expense: 'geld', process_bank_transaction: 'geld', sync_bank: 'geld', set_bank_rule: 'geld',
   log_trade: 'trading', delete_trade: 'trading', save_outlook: 'trading', update_trading_account: 'trading', log_money_stream: 'geld',
   update_budget_config: 'geld', fill_recurring_income: 'geld', manage_category: 'geld', update_savings_account: 'geld',
@@ -104,7 +105,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        view: { type: 'string', enum: ['agenda', 'event', 'task', 'note', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'] },
+        view: { type: 'string', enum: ['agenda', 'event', 'task', 'note', 'voeding', 'dashboard', 'taken', 'geld', 'focus', 'recap', 'notities'] },
         date: { type: 'string', description: 'YYYY-MM-DD (agenda: dag/week; geld: dag of begin van een periode)' },
         work: { type: 'string', enum: ['week', 'month'], description: 'dashboard: werkuren-kaart op week of maand (periode) zetten en oplichten (+ date = welke week/maand)' },
         to: { type: 'string', description: 'geld: einde van de periode (YYYY-MM-DD), bv. vorige week = date maandag + to zondag' },
