@@ -60,13 +60,14 @@ const FocusPage = lazy(() => import('./focus/FocusPage'))
 const RecapPage = lazy(() => import('./recap/RecapPage'))
 const TradingPage = lazy(() => import('./trading/TradingPage'))
 const NutritionPage = lazy(() => import('./nutrition/NutritionPage'))
+const SptsPage = lazy(() => import('./spts/SptsPage'))
 
 const ADMIN_EMAIL = 'zhafirfachri@gmail.com'
 
 const PAGE_NAMES = {
   dashboard: 'Home', agenda: 'Agenda', taken: 'Taken',
   focus: 'Focus', recap: 'Recap', pomodoro: 'Pomodoro', school: 'School',
-  gewoontes: 'Gewoontes', gym: 'Gym', notities: 'Notities', statistieken: 'Statistieken', jumbo: 'Jumbo', geld: 'Geld', trading: 'Trading', voeding: 'Voeding', hypexai: 'Hypex AI',
+  gewoontes: 'Gewoontes', gym: 'Gym', notities: 'Notities', statistieken: 'Statistieken', jumbo: 'Jumbo', geld: 'Geld', trading: 'Trading', spts: 'SPTS', voeding: 'Voeding', hypexai: 'Hypex AI',
 }
 
 const PAGE_ORDER = ['dashboard', 'agenda', 'taken', 'focus', 'recap', 'school', 'gewoontes', 'notities', 'statistieken']
@@ -1254,6 +1255,10 @@ export default function App() {
 
             {activePage === 'trading' && isAdmin && (
               <TradingPage userId={user.id} />
+            )}
+
+            {activePage === 'spts' && isAdmin && (
+              <SptsPage userId={user.id} />
             )}
 
             {activePage === 'geld' && isAdmin && (

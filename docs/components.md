@@ -34,6 +34,7 @@ mobile labels from [BottomNav.jsx](../src/components/BottomNav.jsx) (can differ 
 | `statistieken` | [pages/StatsPage.jsx](../src/pages/StatsPage.jsx) | Statistieken / Stats | (self-contained SVG bar charts) | all |
 | `jumbo` | [pages/JumboPage.jsx](../src/pages/JumboPage.jsx) | Jumbo ★ | WorkWidget, VrachttijdenWidget | admin or `werk_tab` profile |
 | `geld` | [pages/GeldPage.jsx](../src/pages/GeldPage.jsx) → [geld/GeldPage.tsx](../src/geld/GeldPage.tsx) | Geld | Geld sub-app (see below) | admin only |
+| `spts` | [spts/SptsPage.jsx](../src/spts/SptsPage.jsx) | SPTS / (in "Meer") | Accounts (kaarten + detail: Nu bezig, gear, stats, Main Quest, Daily/Weekly/Grim) · Planner (volgende plekken, doel-calculator, kalibratie) · Koppeling (API-sleutel) | admin only |
 | `voeding` | [nutrition/NutritionPage.jsx](../src/nutrition/NutritionPage.jsx) | Voeding / (in "Meer") | Vandaag (kcal-ring, macro-balken, maaltijden per moment, + Eten sheet) · Maaltijden (vaste maaltijden, eigen producten) · Doelen (profiel → kcal/macro's) | all |
 | `trading` | [trading/TradingPage.jsx](../src/trading/TradingPage.jsx) | Trading | Overzicht (challenge-kaart, week-KPI's, eerstvolgende rode nieuws) · Journal · Outlook · Nieuws | admin only |
 | `hypexai` | [pages/HypexAIPage.jsx](../src/pages/HypexAIPage.jsx) | — | DagbriefingStrip + AI briefing, chips, chat | **INACTIVE** (hidden from nav/Ctrl K, Oct 2026; a stored `activePage: 'hypexai'` goes to dashboard) |
@@ -192,6 +193,12 @@ Aliases: "voeding", "macro's", "eten", "calorieën", "kcal", "eiwit", "bulk", "s
 - **Atlas** — `log_food` (template + overrides "ingrediënt → gram", of items: product uit `foods` of eigen schatting; één aanroep, geeft dagstand terug), `get_nutrition`, `update_food_log`, `delete_food_log`, `save_meal_template`, `set_nutrition_profile`, `log_weight`; get_context `voeding` (regel), signalen (gisteren niet genoeg, achter op schema), avondafsluiting-stap `eten` (> 500 kcal of > 30 g eiwit tekort). Live: in Live-modus springt Dash naar Voeding.
 - **Elders** — [NutritionCard](../src/components/dashboard/NutritionCard.jsx) (dashboard, tik = Voeding), Recap `LifeCard` "Sport & eten" (food_logs-totaal tegenover doelen).
 - **Volgt (4b/4c)** — NEVO-import + zoeken (NEVO/Open Food Facts) + barcode scannen; gewichtstrend + bijsturen, meldingen bij achterstand, `suggest_food`, boodschappenlijst, weekscore.
+
+## SPTS Live Dashboard (`src/spts/`, admin only)
+
+Roblox SPTS 2024 accounts (Fachri's eigen `SPTS_Hub.lua`) live volgen + Smart Planner. Aliases: "spts", "roblox", "accounts", "alts", "heartbeat", "planner", "eta", "trainingsplek", "kalibratie".
+- **Data in** — Supabase-RPC `spts_heartbeat(jsonb)` (anon + header `x-spts-key`, geen Netlify-functie i.v.m. de invocation-limiet); alles alleen voor het admin-account: `spts_is_admin(uid)` (e-mail zhafirfachri@gmail.com) in RLS, `spts_rotate_key` en de heartbeat, migratie [add_spts.sql](../supabase/migrations/add_spts.sql): `spts_keys` (sleutel per gebruiker, `spts_rotate_key()`), `spts_accounts` (kleine `live` jsonb + server/job, `last_seen`), `spts_details` (quests/progressie-override, alleen bij wijziging), `spts_calibration` (per account per stat `base_rate` = gain/sec ÷ Give + `stat_multi`). Schema voor het script: [spts-telemetry.md](spts-telemetry.md).
+- **App** — [useSpts.js](../src/spts/useSpts.js) (laden + Realtime alleen zolang zichtbaar, klok voor Online < 20 s), [lib/progression.js](../src/spts/lib/progression.js) (getallen `parseNum`/`fmtNum` "296Qa", `DEFAULT_PROGRESSION`, `ladder(stat, prog, 'death'|'safe')`, `bestSpot`/`nextSpot`), [lib/planner.js](../src/spts/lib/planner.js) (`rateFor` Live → Gekalibreerd → Geschat, `simulate` multi-stage met upgrades, `statPlan`, `goalPlan`, `mainQuestEta`), [spts.css](../src/spts/spts.css) (`.spts-*`). Tab in localStorage `spts_tab`, gekozen account `spts_account`.
 
 ## Hypex Trading (`src/trading/`, admin only, Hypex Motivation fase 3)
 

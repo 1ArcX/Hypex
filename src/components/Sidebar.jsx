@@ -1,5 +1,5 @@
 import React from 'react'
-import { Home, Timer, Calendar, GraduationCap, CheckSquare, Flame, FileText, Briefcase, Settings, Shield, LogOut, RefreshCw, BarChart2, Dumbbell, Wallet, Search, NotebookPen, LineChart, Utensils } from 'lucide-react'
+import { Home, Timer, Calendar, GraduationCap, CheckSquare, Flame, FileText, Briefcase, Settings, Shield, LogOut, RefreshCw, BarChart2, Dumbbell, Wallet, Search, NotebookPen, LineChart, Utensils, Gamepad2 } from 'lucide-react'
 import VersionChecker from './VersionChecker'
 import { CountBadge, Pill } from './ui'
 import { LiveOrb } from '../live/LiveHud'
@@ -39,7 +39,7 @@ export default function Sidebar({
   const navItems = [
     ...NAV_ITEMS,
     ...(showJumbo ? [{ id: 'jumbo', Icon: Briefcase, label: 'Jumbo ★' }] : []),
-    ...(isAdmin ? [{ id: 'geld', Icon: Wallet, label: 'Geld' }, { id: 'trading', Icon: LineChart, label: 'Trading' }] : []),
+    ...(isAdmin ? [{ id: 'geld', Icon: Wallet, label: 'Geld' }, { id: 'trading', Icon: LineChart, label: 'Trading' }, { id: 'spts', Icon: Gamepad2, label: 'SPTS' }] : []),
     // Hypex AI: INACTIVE (uit de navigatie, code blijft in pages/HypexAIPage.jsx)
   ]
 

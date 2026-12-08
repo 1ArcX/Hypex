@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 93,
+    date: '2026-12-09',
+    title: 'Nieuw: SPTS Live Dashboard & Planner',
+    items: [
+      { area: 'app', text: 'Nieuwe pagina SPTS: al je draaiende Roblox-accounts live, met hoeveel er online zijn, wie er samen in één server zit, wat elk account nu doet, gear, HP, stats met multipliers en live gain/sec.' },
+      { area: 'app', text: 'Main Quest met voortgang per doel en een ETA tot de hele quest klaar is, plus je openstaande Daily/Weekly/Grim quests.' },
+      { area: 'app', text: 'Planner: volgende trainingsplek per stat (FS, BT Death/Safe, PP) met sprong en ETA, en een doel-calculator die alle upgrades onderweg meerekent. Snelheden worden per account opgeslagen zodra je een stat traint, dus de ETA klopt ook voor stats die je even niet traint.' },
+    ],
+  },
+  {
     id: 92,
     date: '2026-12-08',
     title: 'Geld: één weekindeling',
