@@ -318,7 +318,7 @@ function Planner({ s, list, acc, onSelect }) {
           <div className="spts-spot head"><span>Stat</span><span>Nu</span><span>Volgende</span><span>Nog nodig</span><span>Sprong</span><span>ETA</span></div>
           {rows.map(([st, variant, label]) => {
             const p = statPlan(acc, cal, prog, st, variant, s.now)
-            const curLabel = p.rate.source === 'live' ? (activityText(acc.live?.activity) ? 'waar je nu traint' : 'live') : p.owned?.label
+            const curLabel = p.current?.label
             return (
               <div key={label} className="spts-spot">
                 <span><b>{label}</b><small className="tnum">{fmtNum(p.value)}</small></span>
@@ -335,7 +335,7 @@ function Planner({ s, list, acc, onSelect }) {
       </Card>
       <GoalCalculator acc={acc} cal={cal} prog={prog} quest={detail.mainQuest} now={s.now} />
       <MainQuestCard acc={acc} cal={cal} prog={prog} quest={detail.mainQuest} now={s.now} />
-      <CalibrationCard cal={cal} acc={acc} now={s.now} />
+      <CalibrationCard cal={cal} acc={acc} now={s.now} onReset={(stat) => s.resetCalibration(acc.roblox_user_id, stat)} />
     </>
   )
 }
@@ -387,7 +387,12 @@ function GoalCalculator({ acc, cal, prog, quest, now }) {
   )
 }
 
-function CalibrationCard({ cal, acc, now }) {
+function CalibrationCard({ cal, acc, now, onReset }) {
+  const [err, setErr] = useState(null)
+  const reset = async (st) => {
+    if (!window.confirm(`Kalibratie van ${st} wissen? De volgende echte meting (±45 s trainen) wordt dan opgeslagen.`)) return
+    try { setErr(null); await onReset(st) } catch (e) { setErr(`Wissen mislukt: ${e.message}`) }
+  }
   return (
     <Card>
       <CardHeader icon={RefreshCw} title="Kalibratie (opgeslagen)" />
@@ -405,10 +410,13 @@ function CalibrationCard({ cal, acc, now }) {
                   {' · '}{ago(c.updated_at, now)} geleden
                 </span>
               ) : <span className="t-meta">nog niet gemeten — train deze stat ±45 s met het script aan</span>}
+              {c && <button type="button" className="spts-reset" onClick={() => reset(st)} aria-label={`Reset kalibratie ${st}`}>Reset</button>}
             </div>
           )
         })}
       </div>
+      {err && <p className="spts-err" role="alert">{err}</p>}
+      <p className="t-meta spts-note">Metingen met minder dan 3 ticks, of per multiplier meer dan 50× lager dan de opgeslagen waarde, worden genegeerd. Staat er een foute (te hoge) meting? Reset hem.</p>
     </Card>
   )
 }

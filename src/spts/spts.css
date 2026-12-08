@@ -105,6 +105,9 @@
 .spts-cal { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .spts-cal > div { display: flex; gap: 10px; align-items: baseline; }
 .spts-cal b { width: 26px; flex-shrink: 0; }
+.spts-cal > div > span { flex: 1; min-width: 0; }
+.spts-reset { flex-shrink: 0; height: 24px; padding: 0 9px; border-radius: var(--r-sm); border: 1px solid var(--c-border-strong); background: var(--c-surface-2); color: var(--c-text-2); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.spts-reset:hover { color: var(--c-danger); border-color: var(--c-danger); }
 
 /* Koppeling */
 .spts-key { display: flex; align-items: center; gap: 6px; }

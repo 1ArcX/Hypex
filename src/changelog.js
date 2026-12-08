@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 94,
+    date: '2026-12-09',
+    title: 'SPTS-planner: juiste chain-plekken en kalibratie resetten',
+    items: [
+      { area: 'app', text: 'BT met chains rekent nu met dezelfde Give als je script (per zone ×2), dus na Chains II • Zone #8 komt Chains III • Zone #1 netjes als volgende plek.' },
+      { area: 'app', text: 'De huidige plek houdt rekening met je chain en dumbbell, en geen onterechte "Upgrade klaar" meer.' },
+      { area: 'app', text: 'Foute metingen (passieve ticks, uitschieters) worden niet meer opgeslagen, en per stat kun je een kalibratie wissen met Reset.' },
+    ],
+  },
+  {
     id: 93,
     date: '2026-12-09',
     title: 'Nieuw: SPTS Live Dashboard & Planner',

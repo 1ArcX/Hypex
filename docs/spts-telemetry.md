@@ -18,7 +18,7 @@ POST https://wvxeyfbrwmksixrkfocz.supabase.co/rest/v1/rpc/spts_heartbeat
 De body is direct het JSON-object hieronder (niet ingepakt).
 
 **Antwoorden**
-- `200` → `{"ok":true,"serverTime":"…","calibrated":1}` (`calibrated` = aantal kalibraties dat is meegenomen)
+- `200` → `{"ok":true,"serverTime":"…","calibrated":1,"calibrationRejected":0}`
 - `403` → `invalid x-spts-key` / `missing x-spts-key`
 - `400` → `userId (number) required` / `payload too large (max 64 KB)`
 - Bij een fout: niet sneller opnieuw proberen; gewoon de volgende tick weer sturen.
@@ -137,7 +137,9 @@ Alle getallen mogen een JSON-getal zijn (`2.96e17`) **of** een string met suffix
 
 - gain/sec op een plek = `baseRate × Give(plek) × (huidige multiplier ÷ statMulti bij kalibratie)`.
 - Bron per stat: **Live** (`live.gainPerSec` + `live.spotGive`, account online) → **Gekalibreerd** (opgeslagen `calibration`) → **Geschat** (`multiplier × 2 bij x2-pass ÷ tickSeconds`).
-- BT-plekken: zone *i* van Chains *c* vraagt `AreaStartBT[c] × 2.65^(i-1)` (Safe × 2.5) en geeft `ZoneGive[i] × GiveMulti[c]`.
+- BT-plekken: zone *i* van Chains *c* vraagt `AreaStartBT[c] × 2.65^(i-1)` (Safe × 2.5) en geeft `GiveMulti[c] × 2^(i-1)` (= `spotGive` van het script).
+- Huidige plek: `live.gear.chain` / `live.gear.dumbbell` (getal, `"2"`, `"II"` of `"Chains II"` mag); onbekende tier = beste vrijgespeelde plek.
+- Kalibratie wordt genegeerd bij `ticks < 3` of als `baseRate ÷ statMulti` meer dan 50× lager is dan wat er al staat (`calibrationRejected` in het antwoord). Resetten kan per stat in Dash → SPTS → Planner → Kalibratie.
 - Multi-stage: de planner springt naar de beste plek zodra die vrij is (zones, Dumbbells I–VII, Chains I–IV) en vergelijkt met "zonder upgrades".
 
 ## Voorbeeld (Luau, Potassium)

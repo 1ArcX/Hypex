@@ -106,6 +106,9 @@ declare
   c jsonb;
   br double precision;
   wrote int := 0;
+  rejected int := 0;
+  nm double precision;
+  prev record;
 begin
   k := coalesce(nullif(current_setting('request.headers', true), '')::json ->> 'x-spts-key', p ->> 'key');
   if k is null or length(k) < 20 then raise exception 'missing x-spts-key' using errcode = '28000'; end if;
@@ -144,6 +147,15 @@ begin
                      case when (c ->> 'spotGive')::double precision > 0
                           then (c ->> 'liveGainPerSec')::double precision / (c ->> 'spotGive')::double precision end);
       continue when br is null or br <= 0 or br = 'Infinity'::double precision;
+      -- Bescherming: passieve ticks/uitschieters niet opslaan. Te weinig ticks, of per multiplier
+      -- een factor > 50 lager dan wat er al staat → negeren (een foute meting wis je met Reset in Dash).
+      if (c ->> 'ticks') is not null and (c ->> 'ticks')::int < 3 then rejected := rejected + 1; continue; end if;
+      nm := nullif((c ->> 'statMulti')::double precision, 0);
+      select base_rate, stat_multi into prev from spts_calibration where owner = uid and roblox_user_id = rid and stat = st;
+      if found and prev.base_rate > 0
+         and br / coalesce(nm, 1) * 50 < prev.base_rate / coalesce(nullif(prev.stat_multi, 0), 1) then
+        rejected := rejected + 1; continue;
+      end if;
       insert into spts_calibration as cal (owner, roblox_user_id, stat, base_rate, stat_multi, gain_per_sec, spot_give, spot, window_sec, ticks, updated_at)
       values (uid, rid, st, br, (c ->> 'statMulti')::double precision, (c ->> 'liveGainPerSec')::double precision,
               (c ->> 'spotGive')::double precision, c ->> 'spot', (c ->> 'windowSec')::numeric, (c ->> 'ticks')::int, now())
@@ -157,7 +169,7 @@ begin
   end if;
 
   update spts_keys set last_used_at = now() where user_id = uid and (last_used_at is null or last_used_at < now() - interval '1 minute');
-  return jsonb_build_object('ok', true, 'serverTime', now(), 'calibrated', wrote);
+  return jsonb_build_object('ok', true, 'serverTime', now(), 'calibrated', wrote, 'calibrationRejected', rejected);
 end $$;
 revoke all on function public.spts_heartbeat(jsonb) from public;
 grant execute on function public.spts_heartbeat(jsonb) to anon, authenticated;

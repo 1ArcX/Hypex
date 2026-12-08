@@ -65,7 +65,8 @@ export const DEFAULT_PROGRESSION = {
     zoneReq: [null, null, null, null, null, null, null, null],
     chainStart: [25 * T, 60 * Qa, 150 * Qi, 400 * Sx],
     chainGiveMulti: [1.5e6, 400e6, 100e9, 25 * T],
-    growth: 2.65,
+    growth: 2.65,          // eis zone i = AreaStartBT × 2.65^(i-1)
+    chainGiveGrowth: 2,    // give zone i = GiveMulti × 2^(i-1)
     spotMult: { death: 1, safe: 2.5 },
   },
   PP: {
@@ -118,7 +119,8 @@ export function ladder(stat, prog, variant = 'death') {
     p.chainStart.forEach((start, c) => {
       p.zoneGive.forEach((g, i) => out.push({
         key: `c${c + 1}z${i + 1}`, label: `Chains ${roman(c + 1)} • Zone #${i + 1}`,
-        req: num(start) * p.growth ** i * mult, give: num(g) * num(p.chainGiveMulti[c]), gear: { kind: 'chain', tier: c + 1 },
+        // Give = GiveMulti × 2^(i-1): exact wat SPTS_Hub.lua als spotGive meestuurt
+        req: num(start) * p.growth ** i * mult, give: num(p.chainGiveMulti[c]) * (p.chainGiveGrowth ?? 2) ** i, gear: { kind: 'chain', tier: c + 1 },
       }))
     })
   } else if (stat === 'PP') {
@@ -134,12 +136,47 @@ export function ladder(stat, prog, variant = 'death') {
   return out.sort((a, b) => a.req - b.req || a.give - b.give)
 }
 
+const ROMAN_VAL = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8 }
+const GEAR_KEYS = {
+  dumbbell: ['dumbbell', 'dumbbellTier', 'Dumbbell', 'dumbbells', 'DumbbellTier'],
+  chain: ['chain', 'chainTier', 'Chain', 'chains', 'Chains', 'ChainTier'],
+  legWeight: ['legWeight', 'legWeightTier', 'LegWeight', 'legweight', 'weight'],
+}
+/** Tier uit gear: 2, "2", "II", "Chains II", "Dumbbell 3" → getal; niets bruikbaars → null. */
+export function gearTier(gear, kind) {
+  if (!gear) return null
+  for (const k of GEAR_KEYS[kind] || [kind]) {
+    const raw = gear[k]
+    if (raw == null || raw === '') continue
+    if (typeof raw === 'number') return raw
+    if (typeof raw === 'object') { const t = raw.tier ?? raw.level; if (t != null) return gearTier({ [kind]: t }, kind) ; continue }
+    const str = String(raw).trim()
+    const d = str.match(/\d+/)
+    if (d) return Number(d[0])
+    const r = str.toLowerCase().match(/(?:^|[^a-z])(viii|vii|vi|iv|v|iii|ii|i)\s*$/)
+    if (r) return ROMAN_VAL[r[1]]
+    if (/^(none|geen|no)$/i.test(str)) return 0
+  }
+  return null
+}
+
+/** Plek die het dichtst bij een Give ligt (om een gemeten spotGive een naam te geven). */
+export function spotByGive(spots, give) {
+  if (!(give > 0)) return null
+  let best = null, d = Infinity
+  for (const s of spots) { if (!(s.give > 0)) continue; const x = Math.abs(Math.log(s.give / give)); if (x < d) { d = x; best = s } }
+  return d < 0.05 ? best : null
+}
+
 /** Beste plek bij waarde v; met `gear` alleen wat het account al heeft (dumbbell/chain/legWeight-tier). */
 export function bestSpot(spots, v, gear) {
   let best = null
   for (const s of spots) {
     if (s.req > v) continue
-    if (gear && s.gear && num(gear[s.gear.kind], 0) < s.gear.tier) continue
+    if (gear && s.gear) {
+      const t = gearTier(gear, s.gear.kind)
+      if (t != null && t < s.gear.tier) continue // onbekende tier = niet beperken
+    }
     if (!best || s.give > best.give) best = s
   }
   return best || spots[0] || null

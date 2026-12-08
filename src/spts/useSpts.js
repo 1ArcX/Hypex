@@ -97,5 +97,16 @@ export function useSpts(userId) {
     })
   }, [userId])
 
-  return { ...state, now, reload: load, rotateKey, removeAccount }
+  const resetCalibration = useCallback(async (robloxUserId, stat) => {
+    const { error } = await supabase.from('spts_calibration').delete().eq('owner', userId).eq('roblox_user_id', robloxUserId).eq('stat', stat)
+    if (error) throw error
+    setState(s => {
+      const id = String(robloxUserId)
+      const cal = { ...s.calibration, [id]: { ...(s.calibration[id] || {}) } }
+      delete cal[id][stat]
+      return { ...s, calibration: cal }
+    })
+  }, [userId])
+
+  return { ...state, now, reload: load, rotateKey, removeAccount, resetCalibration }
 }

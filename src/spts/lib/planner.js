@@ -2,7 +2,7 @@
 // Model: gain/sec op een plek = baseRate × Give(plek) × (huidige multiplier / multiplier bij kalibratie).
 // baseRate = gemeten gain/sec ÷ Give van de plek waar gemeten is (bevat dus alle verborgen bonussen: wing/shard/rank/event, tick-tijd).
 
-import { STATS, ladder, bestSpot, nextSpot, num, parseNum } from './progression'
+import { STATS, ladder, bestSpot, nextSpot, num, parseNum, gearTier, spotByGive } from './progression'
 
 export const ONLINE_MS = 20000
 export const isOnline = (acc, now = Date.now()) => !!acc && now - new Date(acc.last_seen).getTime() < ONLINE_MS
@@ -34,7 +34,7 @@ export function rateFor(acc, cal, stat, now = Date.now()) {
  * Van `from` naar `to`, telkens op de beste plek die op dat moment vrij is (upgrades worden meegenomen).
  * startGive: Give waar je nu echt traint (anders de beste plek met je huidige gear).
  */
-export function simulate(spots, from, to, base, startGive) {
+export function simulate(spots, from, to, base, startGive, startLabel) {
   const res = { seconds: 0, steps: [], flatSeconds: Infinity, saved: 0 }
   if (!(to > from)) return { ...res, flatSeconds: 0 }
   if (!(base > 0)) return { ...res, seconds: Infinity }
@@ -51,7 +51,7 @@ export function simulate(spots, from, to, base, startGive) {
     const sec = (b - v) / (base * g)
     const last = res.steps[res.steps.length - 1]
     if (last && last.give === g) { last.to = b; last.seconds += sec }
-    else res.steps.push({ label: spot?.label || 'Huidige plek', give: g, from: v, to: b, rate: base * g, seconds: sec })
+    else res.steps.push({ label: spot?.label || startLabel || spotByGive(spots, g)?.label || 'Huidige plek', give: g, from: v, to: b, rate: base * g, seconds: sec })
     res.seconds += sec
     v = b
     give = g
@@ -70,14 +70,19 @@ export function statPlan(acc, cal, prog, stat, variant = 'death', now = Date.now
   const best = bestSpot(spots, v)
   const training = rate.source === 'live'
   const curGive = training ? rate.spotGive : owned?.give || 0
+  // Naam van de plek: bij live trainen de plek met dezelfde Give, anders de beste met je gear
+  const current = training ? (spotByGive(spots, curGive) || { label: 'Huidige plek', give: curGive }) : owned
+  const kind = best?.gear?.kind
+  const tierKnown = kind ? gearTier(live.gear, kind) != null : false
   const next = nextSpot(spots, v, { give: Math.max(curGive, best?.give || 0) })
   const gainNow = rate.base * curGive
   return {
-    stat, variant, value: v, spots, rate, owned, best, next, curGive, gainNow,
-    upgradeReady: best && owned && best.give > owned.give && !training ? best : null,
+    stat, variant, value: v, spots, rate, owned, current, best, next, curGive, gainNow,
+    // alleen als we je gear-tier echt kennen en die lager is dan wat je stat al toelaat
+    upgradeReady: best && owned && best.give > owned.give && !training && tierKnown ? best : null,
     need: next ? next.req - v : null,
     jump: next && curGive > 0 ? next.give / curGive : null,
-    etaNext: next ? simulate(spots, v, next.req, rate.base, curGive).seconds : null,
+    etaNext: next ? simulate(spots, v, next.req, rate.base, curGive, current?.label).seconds : null,
   }
 }
 
@@ -86,7 +91,7 @@ export function goalPlan(acc, cal, prog, stat, target, variant = 'death', now = 
   const p = statPlan(acc, cal, prog, stat, variant, now)
   const t = parseNum(target)
   if (!Number.isFinite(t)) return { ...p, target: NaN, sim: null }
-  return { ...p, target: t, sim: simulate(p.spots, p.value, t, p.rate.base, p.curGive) }
+  return { ...p, target: t, sim: simulate(p.spots, p.value, t, p.rate.base, p.curGive, p.current?.label) }
 }
 
 const STAT_ALIASES = { fs: 'FS', 'fist strength': 'FS', fist: 'FS', bt: 'BT', 'body toughness': 'BT', body: 'BT', pp: 'PP', 'psychic power': 'PP', psychic: 'PP', ms: 'MS', 'movement speed': 'MS', jf: 'JF', 'jump force': 'JF' }
