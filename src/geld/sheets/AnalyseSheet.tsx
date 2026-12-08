@@ -20,8 +20,8 @@ export function AnalyseSheet({ stats, onClose, onOpenDay }: {
     <Sheet onClose={onClose} title="📊 Analyse">
       <div className={`${glassCardSm} p-4 mb-2.5`}>
         <p className="text-[12px] font-semibold text-white/60 mb-3">Uitgaven per week</p>
-        <WeekBars weekTotals={stats.weekTotals} weekBudget={stats.weekBudget}
-          maxWeekVal={stats.maxWeekVal} currentWeekIdx={stats.currentWeekIdx} dayOfMonth={stats.dayOfMonth} />
+        <WeekBars weekTotals={stats.weekTotals}
+          maxWeekVal={stats.maxWeekVal} currentWeekIdx={stats.currentWeekIdx} />
       </div>
 
       <div className={`${glassCardSm} p-3.5 pb-2.5 mb-2.5`}>

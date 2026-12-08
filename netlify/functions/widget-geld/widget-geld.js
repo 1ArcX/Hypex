@@ -43,16 +43,20 @@ function prevRegularFilter(list, vh) {
 }
 
 function weekRemaining(budgetExp, adjustedRemaining, daysInMonth, selY, selM, todayStr) {
+  // ma–zo, zelfde als de app (src/geld/lib/weekBudget.ts)
   const t = new Date(todayStr + 'T00:00:00')
   const dow = t.getDay()
-  const ws = new Date(t); ws.setDate(t.getDate() - (dow === 5 ? 0 : dow === 6 ? 1 : dow + 2)); ws.setHours(0, 0, 0, 0)
-  const weekStartStr = toISO(ws)
+  const ws = new Date(t); ws.setDate(t.getDate() - (dow === 0 ? 6 : dow - 1)); ws.setHours(0, 0, 0, 0)
+  const we = new Date(ws); we.setDate(ws.getDate() + 6)
+  const monthStart = new Date(selY, selM, 1)
+  const monthEnd = new Date(selY, selM, daysInMonth)
+  const start = ws < monthStart ? monthStart : ws
+  const end = we > monthEnd ? monthEnd : we
+  const weekStartStr = toISO(start)
   const spentSoFar = sum(budgetExp.filter(e => e.date >= weekStartStr && e.date <= todayStr))
-  const monthEndDate = new Date(selY, selM, daysInMonth)
-  let weeksLeft = 0; const c = new Date(ws)
-  while (c <= monthEndDate) { weeksLeft++; c.setDate(c.getDate() + 7) }
-  const remainingWeeks = Math.max(1, weeksLeft)
-  const allowance = Math.round((Math.max(0, adjustedRemaining) / remainingWeeks) * 100) / 100
+  const days = (a, b) => Math.round((b - a) / 86400000) + 1
+  const pot = Math.max(0, adjustedRemaining + spentSoFar)
+  const allowance = Math.round(pot * (days(start, end) / Math.max(1, days(start, monthEnd))) * 100) / 100
   return Math.round((allowance - spentSoFar) * 100) / 100
 }
 

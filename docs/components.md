@@ -236,6 +236,7 @@ Self-contained money/budget app, mounted via [pages/GeldPage.jsx](../src/pages/G
   - `jaar` → [views/JaarView.tsx](../src/geld/views/JaarView.tsx) — "Jaar" (yearly overview). Aliases: "jaar", "jaaroverzicht".
 - **Sheets:** [AnalyseSheet](../src/geld/sheets/AnalyseSheet.tsx), [InkomstenSheet](../src/geld/sheets/InkomstenSheet.tsx),
   [UitgavenSheet](../src/geld/sheets/UitgavenSheet.tsx), [SearchSheet](../src/geld/sheets/SearchSheet.tsx). Aliases: "analyse", "inkomsten", "uitgaven", "zoeken".
+  **Weeks** = Monday–Sunday everywhere in Geld, cut off at the month boundaries ([lib/weekBudget.ts](../src/geld/lib/weekBudget.ts): `getWeekStartDate`, `calcWeekBudget` (budget at the start of the week × days of this week ÷ days left in the month), `monthWeeks`/`calcWeekTotals`); Home "Deze week" and Analyse "Uitgaven per week" use the same weeks (widget-geld mirrors it). Aliases: "deze week", "weekbudget", "uitgaven per week".
   Tapping a day in the Analyse heatmap opens UitgavenSheet with `dayFilter` (that day only, "Hele maand" clears it).
 - **EnvelopeSheet** — [sheets/EnvelopeSheet.tsx](../src/geld/sheets/EnvelopeSheet.tsx) — envelope/category detail: budget status, KPIs (aantal, gemiddeld, vorige maand), planned + transactions in the category, "+ Uitgave" (prefilled category) and "Budget aanpassen". Aliases: "envelop detail", "categorie detail".
 - **Modals:** [ExpenseModal](../src/geld/modals/ExpenseModal.tsx) ("uitgave toevoegen"),

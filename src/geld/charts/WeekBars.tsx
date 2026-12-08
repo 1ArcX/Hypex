@@ -1,29 +1,28 @@
 import { ProgressBar } from '../components/ui/Glass'
-import { fmtShort } from '../lib/format'
+import { fmtShort, todayStr } from '../lib/format'
 
-// Uitgaven per week van de maand (week 1 = dag 1-7, enz.)
-export function WeekBars({ weekTotals, weekBudget, maxWeekVal, currentWeekIdx, dayOfMonth }: {
-  weekTotals: number[]
-  weekBudget: number
+// Uitgaven per week van de maand: ma–zo, afgekapt op de maand
+// (zelfde weken als "Deze week" op Home)
+export function WeekBars({ weekTotals, maxWeekVal, currentWeekIdx }: {
+  weekTotals: { start: string; label: string; total: number; budget: number }[]
   maxWeekVal: number
   currentWeekIdx: number
-  dayOfMonth: number
 }) {
+  const today = todayStr()
   return (
     <div className="flex flex-col gap-2">
-      {[0, 1, 2, 3, 4].map(i => {
-        const weekStart = [1, 8, 15, 22, 29][i]
-        if (weekStart > dayOfMonth && weekTotals[i] === 0) return null
-        const pct = (weekTotals[i] / maxWeekVal) * 100
-        const barColor = weekTotals[i] > weekBudget * 1.2 ? '#F87171' : weekTotals[i] > weekBudget * 0.8 ? '#FBBF24' : 'var(--accent)'
+      {weekTotals.map((w, i) => {
+        if (w.start > today && w.total === 0) return null
+        const pct = (w.total / maxWeekVal) * 100
+        const barColor = w.total > w.budget * 1.2 ? '#F87171' : w.total > w.budget * 0.8 ? '#FBBF24' : 'var(--accent)'
         const cur = i === currentWeekIdx
         return (
-          <div key={i}>
+          <div key={w.start}>
             <div className="flex justify-between mb-1">
               <span className={`text-[11px] ${cur ? 'text-accent font-bold' : 'text-white/35'}`}>
-                Week {i + 1}{cur ? ' ●' : ''}
+                Week {i + 1} <span className="font-normal opacity-70">· {w.label}</span>{cur ? ' ●' : ''}
               </span>
-              <span className="text-[11px] font-semibold text-white/60 tabular-nums">{fmtShort(weekTotals[i])}</span>
+              <span className="text-[11px] font-semibold text-white/60 tabular-nums">{fmtShort(w.total)}</span>
             </div>
             <ProgressBar pct={pct} color={barColor} height={7} />
           </div>

@@ -7,7 +7,7 @@ import {
   filterBudgetExpenses, filterRegular, isHistVacationExpense, monthAdjustment, sumAmounts, sumByCategory,
 } from '../lib/budget'
 import { calcRecurringThisMonth } from '../lib/recurring'
-import { calcWeekBudget, calcWeekTotals, weekIndexOfDay } from '../lib/weekBudget'
+import { calcWeekBudget, calcWeekTotals, weekIndexOfDate } from '../lib/weekBudget'
 import { useGeldStore } from '../store/geldStore'
 import { toISODate } from '../lib/format'
 
@@ -113,7 +113,7 @@ export function useBudgetStats({ expenses, prevExpenses, yearExpenses, config }:
     const projectedTotal = dayOfMonth > 1 ? (totalSpent / dayOfMonth) * daysInMonth : null
     const projectedOver = projectedTotal !== null && projectedTotal > adjustedBase
 
-    // Weekbudget (vr→do-cyclus)
+    // Weekbudget (ma–zo, zelfde weken als Analyse)
     const week = calcWeekBudget(budgetExpenses, adjustedRemaining, daysInMonth, today)
 
     // Spaarstreak: dagen sinds laatste opname
@@ -126,10 +126,12 @@ export function useBudgetStats({ expenses, prevExpenses, yearExpenses, config }:
     }
 
     // Weekstaafjes voor de maandgrafiek
+    const monthDays = new Date(selYear, selMonth + 1, 0).getDate()
+    const weekTotals = calcWeekTotals(budgetExpenses, selYear, selMonth)
+      .map(w => ({ ...w, budget: (base * w.days) / monthDays }))
     const weekBudget = base / 4
-    const weekTotals = calcWeekTotals(budgetExpenses)
-    const maxWeekVal = Math.max(...weekTotals, weekBudget, 1)
-    const currentWeekIdx = weekIndexOfDay(dayOfMonth)
+    const maxWeekVal = Math.max(...weekTotals.map(w => Math.max(w.total, w.budget)), 1)
+    const currentWeekIdx = weekIndexOfDate(weekTotals, todayStr())
 
     // Saldolijn per dag (op basis van adjustedBase)
     const balanceByDay: number[] = []

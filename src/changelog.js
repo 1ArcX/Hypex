@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 92,
+    date: '2026-12-08',
+    title: 'Geld: één weekindeling',
+    items: [
+      { area: 'geld', text: '"Deze week" loopt nu van maandag t/m zondag, net als de weken in Analyse (en de rest van Dash). Onder het bedrag zie je welke dagen erbij horen.' },
+      { area: 'geld', text: 'Analyse → Uitgaven per week toont dezelfde ma–zo-weken met de data erbij (bv. "Week 1 · 1–6 dec").' },
+      { area: 'geld', text: 'Het weekbudget telt eerlijker: wat je deze week al uitgaf wordt niet meer dubbel afgetrokken, en een korte laatste week krijgt naar verhouding minder budget.' },
+    ],
+  },
+  {
     id: 91,
     date: '2026-12-06',
     title: 'Nieuw: Voeding',

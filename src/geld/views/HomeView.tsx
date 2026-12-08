@@ -123,7 +123,7 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
         {isCurrentMonth && (
           <StatCard icon={<CalendarRange size={12} />} label="Deze week" tint={wColor}
             value={fmtShort(w.weekRemaining)}
-            sub={w.weekRemaining < 0 ? `${fmt(Math.abs(w.weekRemaining))} over budget` : `van ${fmt(w.weekAllowance)} · ${w.remainingWeeks} ${w.remainingWeeks !== 1 ? 'weken' : 'week'}`}
+            sub={w.weekRemaining < 0 ? `${fmt(Math.abs(w.weekRemaining))} over budget` : `van ${fmt(w.weekAllowance)} · ${w.weekLabel}`}
             progress={w.weekRemaining < 0 ? 100 : w.weekAllowance > 0 ? (w.weekRemaining / w.weekAllowance) * 100 : 0} />
         )}
         <StatCard icon={<PiggyBank size={12} />} label="Inkomsten" onClick={onOpenInkomsten}
