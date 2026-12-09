@@ -6,6 +6,15 @@
 
 export const RELEASES = [
   {
+    id: 95,
+    date: '2026-12-09',
+    title: 'SPTS: accounts bedienen en meldingen op je telefoon',
+    items: [
+      { area: 'app', text: 'Nieuwe kaart Bediening bij elk account: zet training, Auto Main Quest, mob farm en andere opties aan of uit, claim quests, hop van server, rejoin of stop alles. Het script voert het binnen een paar seconden uit en je ziet of het gelukt is.' },
+      { area: 'app', text: 'Meldingen op je telefoon als een main quest klaar is, als een account traint maar niet groeit, of als een account offline gaat. Aan of uit te zetten bij Koppeling, met de bel per account te dempen.' },
+    ],
+  },
+  {
     id: 94,
     date: '2026-12-09',
     title: 'SPTS-planner: juiste chain-plekken en kalibratie resetten',

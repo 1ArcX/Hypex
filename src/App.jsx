@@ -923,13 +923,18 @@ export default function App() {
         const q = new URL(url, window.location.origin).searchParams
         const page = q.get('page')
         if (page && PAGE_NAMES[page]) handleSetActivePage(page)
+        const sptsAcc = q.get('spts') // SPTS-melding → dat account openen
+        if (sptsAcc) {
+          try { localStorage.setItem('spts_account', sptsAcc); localStorage.setItem('spts_tab', 'overview') } catch { /* */ }
+          window.dispatchEvent(new CustomEvent('spts-select', { detail: sptsAcc }))
+        }
         const taskId = q.get('task')
         if (taskId) supabase.from('tasks').select('*').eq('id', taskId).maybeSingle().then(({ data }) => { if (data) setDetailTask(data) })
       } catch {}
     }
     if (new URLSearchParams(window.location.search).get('page')) {
       go(window.location.href)
-      const u = new URL(window.location.href); ['page', 'task', 'briefing'].forEach(k => u.searchParams.delete(k)); window.history.replaceState(null, '', u.pathname + u.search + u.hash)
+      const u = new URL(window.location.href); ['page', 'task', 'briefing', 'spts'].forEach(k => u.searchParams.delete(k)); window.history.replaceState(null, '', u.pathname + u.search + u.hash)
     }
     const onMsg = (e) => { if (e.data?.type === 'hypex-navigate') go(e.data.url) }
     navigator.serviceWorker?.addEventListener('message', onMsg)

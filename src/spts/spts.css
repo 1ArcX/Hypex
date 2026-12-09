@@ -117,3 +117,34 @@
 .spts-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .spts-facts code { font-size: 12px; }
 .spts-acc-row { margin-top: 6px; font-size: 13px; }
+
+/* Bediening */
+.spts-ctl-note { margin: 0 0 10px; }
+.spts-ctl-group { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.spts-ctl-group:first-of-type { margin-top: 0; }
+.spts-ctl-group > small { font-size: 11px; font-weight: 600; color: var(--c-text-3); }
+.spts-flag-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c-text-3); }
+.spts-flag.is-on { color: var(--c-text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--c-surface-2)); }
+.spts-flag.is-on .spts-flag-dot { background: var(--accent); }
+.spts-flag.is-pending { opacity: .6; cursor: progress; }
+.spts-flag.is-pending .spts-flag-dot { animation: spts-pulse 1s ease-in-out infinite; }
+.spts-chip-danger { color: var(--c-danger); }
+.spts-chip-danger:hover { border-color: var(--c-danger); color: var(--c-danger); }
+@keyframes spts-pulse { 50% { opacity: .25; } }
+.spts-cmds { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; }
+.spts-cmds li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--c-border); font-size: 13px; }
+.spts-cmds li > span:first-child { flex: 1; min-width: 0; }
+.spts-cmds li > .t-meta:not(.tnum) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spts-alerts li > span:first-child { flex: 0 0 auto; }
+.spts-alerts li > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Meldingen */
+.spts-alert-cfg { display: flex; flex-direction: column; gap: 4px; }
+.spts-alert-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.spts-switch { flex: 1; display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
+.spts-switch input { width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; }
+.spts-switch span { display: flex; flex-direction: column; min-width: 0; }
+.spts-switch b { font-size: 13.5px; font-weight: 600; }
+.spts-switch small { font-size: 12px; color: var(--c-text-3); }
+.spts-min { font-size: 12.5px; color: var(--c-text-2); display: inline-flex; align-items: center; gap: 6px; }
+.spts-min input { width: 52px; height: 28px; font: inherit; font-size: 13px; color: var(--c-text); background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: var(--r-sm); padding: 0 6px; }

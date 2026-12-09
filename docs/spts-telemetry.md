@@ -18,7 +18,7 @@ POST https://wvxeyfbrwmksixrkfocz.supabase.co/rest/v1/rpc/spts_heartbeat
 De body is direct het JSON-object hieronder (niet ingepakt).
 
 **Antwoorden**
-- `200` → `{"ok":true,"serverTime":"…","calibrated":1,"calibrationRejected":0}`
+- `200` → `{"ok":true,"serverTime":"…","calibrated":1,"calibrationRejected":0,"commands":[]}`
 - `403` → `invalid x-spts-key` / `missing x-spts-key`
 - `400` → `userId (number) required` / `payload too large (max 64 KB)`
 - Bij een fout: niet sneller opnieuw proberen; gewoon de volgende tick weer sturen.
@@ -132,6 +132,32 @@ Alle getallen mogen een JSON-getal zijn (`2.96e17`) **of** een string met suffix
 ```
 
 `stat` in een quest-doel mag weg als `label` met FS/BT/PP/MS/JF begint; `done` mag weg (dan current ≥ target).
+
+## Bediening vanuit Dash (opdrachten)
+
+Het antwoord van `spts_heartbeat` bevat `commands`: opdrachten die in Dash zijn aangemaakt voor dit account (max. 10, ouder dan 5 min vervallen).
+
+```jsonc
+// antwoord
+{ "ok": true, "commands": [ { "id": 42, "cmd": "toggle", "args": { "key": "BTDeath", "value": true } } ] }
+// volgende heartbeat: uitkomst terugmelden
+{ "...": "...", "acks": [ { "id": 42, "ok": true, "msg": "BTDeath on" } ] }
+```
+
+| `cmd` | `args` | Wat het script doet |
+|---|---|---|
+| `toggle` | `key`, `value` (bool; weglaten = omdraaien) | zet die toggle (zelfde als klikken, slaat config op) |
+| `claim_quests` | – | claimt alle klare Daily/Weekly quests |
+| `hop` | – | na 5 s naar een rustigere server |
+| `rejoin` | – | na 5 s dezelfde server opnieuw joinen |
+| `stop_all` | – | FS, BT, BTDeath, PP, MS, JF, MobFarm en AutoMainQuest uit |
+| `ping` | `text` | toont een melding in-game (test) |
+
+Toggle-sleutels (ook in `live.flags`, de huidige stand): `FS BT BTDeath BTHealSwap PP MS JF AutoMainQuest MainQuestBTDeath AutoClaim MobFarm AutoTP AutoWeight AutoDumbbell AutoChain SafeHP AntiAFK AutoRejoin AutoLowServer`.
+
+## Meldingen
+
+De heartbeat houdt per account `alert_state` bij en zet meldingen in `spts_alerts`: `quest` (alle doelen in `detail.mainQuest.goals` gehaald, één keer per `number`) en `idle` (`activity.mode` is train / heal-swap / meditate / quest, maar de som van de stats stijgt `idle_min` minuten niet). `offline` komt van pg_cron (geen heartbeat meer na `offline_min`). Instellingen: Dash → SPTS → Koppeling.
 
 ## Hoe de planner rekent
 

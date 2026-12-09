@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react'
-import { Activity, Calculator, Copy, Database, Dumbbell, Eye, EyeOff, Gamepad2, Heart, KeyRound, Link2, ListChecks, MapPin, RefreshCw, Server, Sparkles, Target, Trash2, Users, Zap } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Activity, Bell, BellOff, Calculator, Copy, Database, Dumbbell, Eye, EyeOff, Gamepad2, Heart, KeyRound, Link2, ListChecks, MapPin, RefreshCw, Server, SlidersHorizontal, Sparkles, Target, Trash2, Users, Zap } from 'lucide-react'
 import { Card, CardHeader, EmptyState, FilterTabs, KpiTile, Pill, ProgressBar } from '../components/ui'
 import { STATS, STAT_NAME, fmtDur, fmtNum, mergeProgression, num, parseNum, roman } from './lib/progression'
 import { SOURCE_LABEL, SOURCE_TONE, goalPlan, isOnline, mainQuestEta, statPlan } from './lib/planner'
 import { useSpts } from './useSpts'
+import { pushSupported, requestAndSubscribe } from '../utils/push'
 import './spts.css'
 
 // SPTS 2024 Live Dashboard & Smart Planner (alleen admin).
@@ -32,6 +33,12 @@ export function SptsView({ s }) {
   const setTab = (v) => { setTabState(v); store(TAB_KEY, v) }
   const [sel, setSelState] = useState(() => read(ACC_KEY, null))
   const setSel = (v) => { setSelState(v); store(ACC_KEY, v || '') }
+  // Pushmelding geopend terwijl SPTS al open stond → dat account kiezen
+  useEffect(() => {
+    const on = (e) => { setSelState(String(e.detail)); setTabState('overview') }
+    window.addEventListener('spts-select', on)
+    return () => window.removeEventListener('spts-select', on)
+  }, [])
 
   const list = useMemo(() => Object.values(s.accounts).sort((a, b) =>
     (isOnline(b, s.now) - isOnline(a, s.now)) || (!!b.is_main - !!a.is_main) || String(a.username).localeCompare(String(b.username))
@@ -141,6 +148,7 @@ function AccountDetail({ s, acc }) {
       <div className="spts-cols">
         <div className="spts-col">
           <NowCard acc={acc} />
+          {!s.controlMissing && <ControlCard s={s} acc={acc} />}
           <StatsCard acc={acc} cal={cal} prog={prog} now={s.now} />
         </div>
         <div className="spts-col">
@@ -437,6 +445,9 @@ function Setup({ s, list }) {
   }
   return (
     <>
+      {s.controlMissing
+        ? <Card><EmptyState icon={Bell} title="Bediening en meldingen nog niet klaar" text="Draai supabase/migrations/add_spts_control.sql in Supabase → SQL Editor en herlaad de pagina." /></Card>
+        : <AlertsCard s={s} list={list} />}
       <Card>
         <CardHeader icon={KeyRound} title="API-sleutel voor SPTS_Hub.lua" />
         {s.apiKey ? (
@@ -478,5 +489,143 @@ function Setup({ s, list }) {
         </Card>
       )}
     </>
+  )
+}
+
+/* ───────────── Bediening ───────────── */
+
+const FLAG_GROUPS = [
+  { title: 'Training', keys: [['FS', 'FS'], ['BT', 'BT Safe'], ['BTDeath', 'BT Death'], ['BTHealSwap', 'Heal-swap'], ['PP', 'PP'], ['MS', 'MS'], ['JF', 'JF']] },
+  { title: 'Quests & mobs', keys: [['AutoMainQuest', 'Auto Main Quest'], ['MainQuestBTDeath', 'MQ via BT Death'], ['AutoClaim', 'Auto-claim'], ['MobFarm', 'Mob farm']] },
+  { title: 'Gear & veiligheid', keys: [['AutoTP', 'Auto-TP'], ['AutoWeight', 'Beste weight'], ['AutoDumbbell', 'Beste dumbbell'], ['AutoChain', 'Beste chain'], ['SafeHP', 'Low-HP safety'], ['AntiAFK', 'Anti-AFK'], ['AutoRejoin', 'Auto-rejoin'], ['AutoLowServer', 'Rustige server']] },
+]
+const FLAG_LABEL = Object.fromEntries(FLAG_GROUPS.flatMap(g => g.keys))
+const CMD_LABEL = { claim_quests: 'Quests claimen', hop: 'Server hop', rejoin: 'Rejoin', stop_all: 'Alles stoppen', ping: 'Test-melding' }
+const CMD_STATUS = { pending: ['Wacht', 'neutral'], sent: ['Verstuurd', 'info'], done: ['Klaar', 'success'], failed: ['Mislukt', 'danger'], expired: ['Verlopen', 'warning'] }
+const cmdLabel = (c) => c.cmd === 'toggle' ? `${FLAG_LABEL[c.args?.key] || c.args?.key} ${c.args?.value ? 'aan' : 'uit'}` : CMD_LABEL[c.cmd] || c.cmd
+
+function ControlCard({ s, acc }) {
+  const rid = acc.roblox_user_id
+  const on = isOnline(acc, s.now)
+  const flags = acc.live?.flags
+  const [err, setErr] = useState(null)
+  const mine = s.commands.filter(c => String(c.roblox_user_id) === String(rid))
+  const open = mine.filter(c => c.status === 'pending' || c.status === 'sent')
+  const send = async (cmd, args, confirmText) => {
+    if (confirmText && !window.confirm(confirmText)) return
+    try { setErr(null); await s.sendCommand(rid, cmd, args) } catch (e) { setErr(`Versturen mislukt: ${e.message}`) }
+  }
+  const mute = async () => { try { await s.setMuted(rid, !acc.alerts_muted) } catch (e) { setErr(e.message) } }
+  return (
+    <Card>
+      <CardHeader icon={SlidersHorizontal} title="Bediening" action={
+        <button type="button" className="spts-icon" onClick={mute} aria-pressed={!!acc.alerts_muted}
+          aria-label={acc.alerts_muted ? 'Meldingen voor dit account aanzetten' : 'Meldingen voor dit account dempen'}
+          title={acc.alerts_muted ? 'Meldingen staan uit voor dit account' : 'Meldingen staan aan voor dit account'}>
+          {acc.alerts_muted ? <BellOff size={15} /> : <Bell size={15} />}
+        </button>
+      } />
+      {!on && <p className="t-meta spts-ctl-note">Offline: opdrachten gaan mee zodra het account weer een heartbeat stuurt (na 5 min vervallen ze).</p>}
+      {flags ? FLAG_GROUPS.map(g => (
+        <div key={g.title} className="spts-ctl-group">
+          <small>{g.title}</small>
+          <div className="spts-chips">
+            {g.keys.map(([key, label]) => {
+              const pend = open.find(c => c.cmd === 'toggle' && c.args?.key === key)
+              const val = pend ? !!pend.args.value : !!flags[key]
+              if (flags[key] === undefined && !pend) return null
+              return (
+                <button key={key} type="button" className={`spts-chip spts-flag${val ? ' is-on' : ''}${pend ? ' is-pending' : ''}`}
+                  aria-pressed={val} disabled={!!pend} onClick={() => send('toggle', { key, value: !val })}>
+                  <span className="spts-flag-dot" aria-hidden="true" />{label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )) : <p className="t-meta">Herstart SPTS_Hub.lua: de nieuwe versie stuurt de stand van de toggles mee.</p>}
+      <div className="spts-row">
+        <button type="button" className="spts-chip" onClick={() => send('claim_quests')}>Quests claimen</button>
+        <button type="button" className="spts-chip" onClick={() => send('hop', {}, `${acc.username} naar een rustigere server laten hoppen?`)}>Server hop</button>
+        <button type="button" className="spts-chip" onClick={() => send('rejoin', {}, `${acc.username} dezelfde server opnieuw laten joinen?`)}>Rejoin</button>
+        <button type="button" className="spts-chip" onClick={() => send('ping', { text: 'Test vanuit Dash' })}>Test-melding</button>
+        <button type="button" className="spts-chip spts-chip-danger" onClick={() => send('stop_all', {}, `Alle training op ${acc.username} stoppen?`)}>Alles stoppen</button>
+      </div>
+      {err && <p className="spts-err" role="alert">{err}</p>}
+      {mine.length > 0 && (
+        <ul className="spts-cmds">
+          {mine.slice(0, 5).map(c => {
+            const [txt, tone] = CMD_STATUS[c.status] || [c.status, 'neutral']
+            return (
+              <li key={c.id}>
+                <span>{cmdLabel(c)}</span>
+                {c.result && <span className="t-meta">{c.result}</span>}
+                <span className="t-meta tnum">{ago(c.created_at, s.now)}</span>
+                <Pill tone={tone}>{txt}</Pill>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+/* ───────────── Meldingen ───────────── */
+
+const ALERT_KINDS = [
+  ['quest', 'Main quest klaar', 'Alle doelen van de main quest gehaald'],
+  ['idle', 'Groeit niet', 'Training staat aan maar de stats stijgen niet', 'idle_min'],
+  ['offline', 'Offline', 'Een account dat online was stuurt geen heartbeat meer', 'offline_min'],
+]
+const ALERT_TONE = { quest: 'success', idle: 'warning', offline: 'danger' }
+
+function AlertsCard({ s, list }) {
+  const cfg = { quest: true, idle: true, offline: true, idle_min: 5, offline_min: 10, ...(s.alertCfg || {}) }
+  const [perm, setPerm] = useState(() => (pushSupported() ? Notification.permission : 'unsupported'))
+  const [err, setErr] = useState(null)
+  const save = async (patch) => { try { setErr(null); await s.setAlertCfg({ ...cfg, ...patch }) } catch (e) { setErr(`Opslaan mislukt: ${e.message}`) } }
+  const enablePush = async () => { const r = await requestAndSubscribe(s.userId); setPerm(r === 'granted' ? 'granted' : r === 'denied' ? 'denied' : perm); if (r === 'error') setErr('Aanmelden voor meldingen mislukt') }
+  const muted = list.filter(a => a.alerts_muted)
+  return (
+    <Card>
+      <CardHeader icon={Bell} title="Meldingen op je telefoon" />
+      <div className="spts-alert-cfg">
+        {ALERT_KINDS.map(([key, title, text, minKey]) => (
+          <div key={key} className="spts-alert-row">
+            <label className="spts-switch">
+              <input type="checkbox" checked={!!cfg[key]} onChange={e => save({ [key]: e.target.checked })} />
+              <span><b>{title}</b><small>{text}</small></span>
+            </label>
+            {minKey && (
+              <label className="spts-min">
+                na <input type="number" min={1} max={120} value={cfg[minKey]} disabled={!cfg[key]}
+                  onChange={e => { const v = Math.max(1, Math.min(120, parseInt(e.target.value, 10) || 1)); save({ [minKey]: v }) }} /> min
+              </label>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="spts-row">
+        {perm === 'granted' ? <Pill tone="success" dot>Meldingen staan aan op dit apparaat</Pill>
+          : perm === 'unsupported' ? <span className="t-meta">Dit apparaat ondersteunt geen pushmeldingen (op iPhone: zet Dash op je beginscherm).</span>
+          : perm === 'denied' ? <span className="t-meta">Meldingen zijn geblokkeerd in je browser-instellingen.</span>
+          : <button type="button" className="btn-primary spts-btn" onClick={enablePush}>Meldingen aanzetten op dit apparaat</button>}
+        {muted.length > 0 && <span className="t-meta">Gedempt: {muted.map(a => a.username).join(', ')}</span>}
+      </div>
+      {err && <p className="spts-err" role="alert">{err}</p>}
+      {s.alerts.length > 0 && (
+        <ul className="spts-cmds spts-alerts">
+          {s.alerts.slice(0, 8).map(a => (
+            <li key={a.id}>
+              <Pill tone={ALERT_TONE[a.kind] || 'neutral'}>{a.kind === 'quest' ? 'Quest' : a.kind === 'idle' ? 'Groeit niet' : a.kind === 'offline' ? 'Offline' : a.kind}</Pill>
+              <span>{a.title}<small className="t-meta"> · {a.body}</small></span>
+              <span className="t-meta tnum">{ago(a.created_at, s.now)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="t-meta spts-note">Per account dempen kan met de bel bij Accounts → Bediening.</p>
+    </Card>
   )
 }

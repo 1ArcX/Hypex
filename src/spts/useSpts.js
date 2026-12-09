@@ -8,17 +8,19 @@ import { supabase } from '../supabaseClient'
 const keyOf = (r) => String(r.roblox_user_id)
 
 export function useSpts(userId) {
-  const [state, setState] = useState({ loaded: false, missing: false, accounts: {}, details: {}, calibration: {}, apiKey: null, keyUsed: null })
+  const [state, setState] = useState({ loaded: false, missing: false, accounts: {}, details: {}, calibration: {}, apiKey: null, keyUsed: null, commands: [], alerts: [], alertCfg: null, controlMissing: false })
   const [now, setNow] = useState(Date.now())
   const chan = useRef(null)
 
   const load = useCallback(async () => {
     if (!userId) return
-    const [a, d, c, k] = await Promise.all([
+    const [a, d, c, k, cm, al] = await Promise.all([
       supabase.from('spts_accounts').select('*').eq('owner', userId),
       supabase.from('spts_details').select('*').eq('owner', userId),
       supabase.from('spts_calibration').select('*').eq('owner', userId),
-      supabase.from('spts_keys').select('api_key, last_used_at').eq('user_id', userId).maybeSingle(),
+      supabase.from('spts_keys').select('*').eq('user_id', userId).maybeSingle(),
+      supabase.from('spts_commands').select('*').eq('owner', userId).order('id', { ascending: false }).limit(40),
+      supabase.from('spts_alerts').select('*').eq('owner', userId).order('id', { ascending: false }).limit(30),
     ])
     if (a.error && /relation|does not exist|schema cache/i.test(a.error.message)) { setState(s => ({ ...s, loaded: true, missing: true })); return }
     const calibration = {}
@@ -30,6 +32,11 @@ export function useSpts(userId) {
       calibration,
       apiKey: k.data?.api_key || null,
       keyUsed: k.data?.last_used_at || null,
+      // add_spts_control.sql nog niet gedraaid → bediening/meldingen verbergen
+      controlMissing: !!cm.error,
+      commands: cm.data || [],
+      alerts: al.data || [],
+      alertCfg: k.data?.alerts || null,
     })
   }, [userId])
 
@@ -40,6 +47,11 @@ export function useSpts(userId) {
       const row = msg.eventType === 'DELETE' ? msg.old : msg.new
       if (!row || row.roblox_user_id == null) return s
       const id = keyOf(row)
+      if (table === 'spts_commands' || table === 'spts_alerts') {
+        const field = table === 'spts_commands' ? 'commands' : 'alerts'
+        const rest = s[field].filter(x => x.id !== row.id)
+        return { ...s, [field]: msg.eventType === 'DELETE' ? rest : [row, ...rest].sort((x, y) => y.id - x.id).slice(0, 40) }
+      }
       if (table === 'spts_calibration') {
         const cal = { ...s.calibration, [id]: { ...(s.calibration[id] || {}) } }
         if (msg.eventType === 'DELETE') delete cal[id][row.stat]; else cal[id][row.stat] = row
@@ -54,6 +66,8 @@ export function useSpts(userId) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'spts_accounts', filter }, apply('spts_accounts'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'spts_details', filter }, apply('spts_details'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'spts_calibration', filter }, apply('spts_calibration'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'spts_commands', filter }, apply('spts_commands'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'spts_alerts', filter }, apply('spts_alerts'))
       .subscribe()
   }, [userId])
 
@@ -108,5 +122,28 @@ export function useSpts(userId) {
     })
   }, [userId])
 
-  return { ...state, now, reload: load, rotateKey, removeAccount, resetCalibration }
+  // Opdracht naar een account (komt mee met zijn volgende heartbeat, ±4 s)
+  const sendCommand = useCallback(async (robloxUserId, cmd, args = {}) => {
+    const { data, error } = await supabase.from('spts_commands')
+      .insert({ owner: userId, roblox_user_id: robloxUserId, cmd, args }).select().single()
+    if (error) throw error
+    setState(s => ({ ...s, commands: [data, ...s.commands.filter(x => x.id !== data.id)] }))
+    return data
+  }, [userId])
+
+  // next = de volledige instellingen (component voegt de wijziging zelf samen)
+  const setAlertCfg = useCallback(async (next) => {
+    setState(s => ({ ...s, alertCfg: next }))
+    const { error } = await supabase.from('spts_keys').update({ alerts: next }).eq('user_id', userId)
+    if (error) { load(); throw error }
+  }, [userId, load])
+
+  const setMuted = useCallback(async (robloxUserId, muted) => {
+    const id = String(robloxUserId)
+    setState(s => s.accounts[id] ? { ...s, accounts: { ...s.accounts, [id]: { ...s.accounts[id], alerts_muted: muted } } } : s)
+    const { error } = await supabase.from('spts_accounts').update({ alerts_muted: muted }).eq('owner', userId).eq('roblox_user_id', robloxUserId)
+    if (error) { load(); throw error }
+  }, [userId, load])
+
+  return { ...state, now, userId, reload: load, rotateKey, removeAccount, resetCalibration, sendCommand, setAlertCfg, setMuted }
 }
