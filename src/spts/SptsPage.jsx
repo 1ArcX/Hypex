@@ -278,6 +278,7 @@ function SideQuests({ quests }) {
               <div key={i} className={`spts-q${x.done ? ' is-done' : ''}`}>
                 <span>{x.done ? '✓' : '○'} {x.name || x.label}</span>
                 {x.target != null && <span className="tnum t-meta">{fmtNum(x.current ?? 0)} / {fmtNum(x.target)}</span>}
+                {x.claimable && <Pill tone="success">Claim klaar</Pill>}
                 {x.reward && <Pill>{x.reward}</Pill>}
               </div>
             ))}

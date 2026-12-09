@@ -40,7 +40,7 @@ Alle getallen mogen een JSON-getal zijn (`2.96e17`) **of** een string met suffix
   "userId": 123456789,             // VERPLICHT: Roblox UserId (LocalPlayer.UserId)
   "username": "xFachri",           // Player.Name
   "displayName": "Fachri",         // Player.DisplayName
-  "isMain": true,                  // optioneel: main of alt (badge)
+  "isMain": true,                  // optioneel: main of alt (badge). Script: config.HypexIsMain (true/false), anders alt = Rep Farm aan of RepFarmTarget ingevuld
   "jobId": "a1b2c3d4-…",           // game.JobId → accounts met dezelfde jobId = zelfde server
   "placeId": 1234567,              // game.PlaceId
   "serverPlayers": 9,              // #Players:GetPlayers()
@@ -113,7 +113,7 @@ Alle getallen mogen een JSON-getal zijn (`2.96e17`) **of** een string met suffix
       ]
     },
     "quests": {
-      "daily":  [ { "name": "Train FS 10 min", "current": 4, "target": 10, "done": false, "reward": "50 tokens" } ],
+      "daily":  [ { "name": "Train FS 10 min", "current": 4, "target": 10, "done": false, "claimable": false, "reward": "50 tokens" } ],
       "weekly": [ { "name": "Defeat 50 players", "current": 12, "target": 50 } ],
       "grim":   [ { "name": "…", "done": true } ]
     },
