@@ -73,7 +73,7 @@ export function statPlan(acc, cal, prog, stat, variant = 'death', now = Date.now
   // Naam van de plek: bij live trainen de plek met dezelfde Give, anders de beste met je gear
   const current = training ? (spotByGive(spots, curGive) || { label: 'Huidige plek', give: curGive }) : owned
   const kind = best?.gear?.kind
-  const tierKnown = kind ? gearTier(live.gear, kind) != null : false
+  const tierKnown = kind ? (gearTier(live.gear, kind) ?? 0) > 0 : false
   const next = nextSpot(spots, v, { give: Math.max(curGive, best?.give || 0) })
   const gainNow = rate.base * curGive
   return {

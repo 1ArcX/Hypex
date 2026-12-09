@@ -138,7 +138,7 @@ Alle getallen mogen een JSON-getal zijn (`2.96e17`) **of** een string met suffix
 - gain/sec op een plek = `baseRate × Give(plek) × (huidige multiplier ÷ statMulti bij kalibratie)`.
 - Bron per stat: **Live** (`live.gainPerSec` + `live.spotGive`, account online) → **Gekalibreerd** (opgeslagen `calibration`) → **Geschat** (`multiplier × 2 bij x2-pass ÷ tickSeconds`).
 - BT-plekken: zone *i* van Chains *c* vraagt `AreaStartBT[c] × 2.65^(i-1)` (Safe × 2.5) en geeft `GiveMulti[c] × 2^(i-1)` (= `spotGive` van het script).
-- Huidige plek: `live.gear.chain` / `live.gear.dumbbell` (getal, `"2"`, `"II"` of `"Chains II"` mag); onbekende tier = beste vrijgespeelde plek.
+- Huidige plek: `live.gear.chain` / `live.gear.dumbbell` (getal, `"2"`, `"II"` of `"Chains II"` mag); 0 (niet vastgehouden, bv. tijdens een heal-swap) of onbekend = beste vrijgespeelde plek voor je stat.
 - Kalibratie wordt genegeerd bij `ticks < 3` of als `baseRate ÷ statMulti` meer dan 50× lager is dan wat er al staat (`calibrationRejected` in het antwoord). Resetten kan per stat in Dash → SPTS → Planner → Kalibratie.
 - Multi-stage: de planner springt naar de beste plek zodra die vrij is (zones, Dumbbells I–VII, Chains I–IV) en vergelijkt met "zonder upgrades".
 

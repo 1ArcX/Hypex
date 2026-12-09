@@ -175,7 +175,8 @@ export function bestSpot(spots, v, gear) {
     if (s.req > v) continue
     if (gear && s.gear) {
       const t = gearTier(gear, s.gear.kind)
-      if (t != null && t < s.gear.tier) continue // onbekende tier = niet beperken
+      // gear = wat je NU vasthoudt (het script zet het op 0 bij wisselen chains ↔ dumbbell): 0/onbekend = niet beperken
+      if (t != null && t > 0 && t < s.gear.tier) continue
     }
     if (!best || s.give > best.give) best = s
   }
