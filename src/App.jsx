@@ -928,13 +928,18 @@ export default function App() {
           try { localStorage.setItem('spts_account', sptsAcc); localStorage.setItem('spts_tab', 'overview') } catch { /* */ }
           window.dispatchEvent(new CustomEvent('spts-select', { detail: sptsAcc }))
         }
+        const tTab = q.get('tab') // Trading-melding → tab Alerts
+        if (page === 'trading' && tTab) {
+          try { localStorage.setItem('trading_tab', tTab) } catch { /* */ }
+          window.dispatchEvent(new CustomEvent('trading-tab', { detail: tTab }))
+        }
         const taskId = q.get('task')
         if (taskId) supabase.from('tasks').select('*').eq('id', taskId).maybeSingle().then(({ data }) => { if (data) setDetailTask(data) })
       } catch {}
     }
     if (new URLSearchParams(window.location.search).get('page')) {
       go(window.location.href)
-      const u = new URL(window.location.href); ['page', 'task', 'briefing', 'spts'].forEach(k => u.searchParams.delete(k)); window.history.replaceState(null, '', u.pathname + u.search + u.hash)
+      const u = new URL(window.location.href); ['page', 'task', 'briefing', 'spts', 'tab'].forEach(k => u.searchParams.delete(k)); window.history.replaceState(null, '', u.pathname + u.search + u.hash)
     }
     const onMsg = (e) => { if (e.data?.type === 'hypex-navigate') go(e.data.url) }
     navigator.serviceWorker?.addEventListener('message', onMsg)

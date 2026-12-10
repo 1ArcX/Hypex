@@ -77,3 +77,49 @@
 .tr-ok { color: var(--c-success); margin-left: 4px; vertical-align: -1px; }
 .tr-num.success { color: var(--c-success); }
 .tr-num.danger { color: var(--c-danger); }
+
+/* Alerts (fase 5a) */
+.tr-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-md); font-size: 13px; font-weight: 600; cursor: pointer; }
+.tr-iconbtn { width: 32px; height: 32px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm);
+  border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text-2); cursor: pointer; }
+.tr-iconbtn:hover { color: var(--c-text); border-color: var(--c-border-strong); }
+.tr-quotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.tr-quotes > div { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: var(--r-md); background: var(--c-surface-2); border: 1px solid var(--c-border); min-width: 0; }
+.tr-quotes span { font-size: 11px; color: var(--c-text-3); }
+.tr-quotes b { font-size: 15px; color: var(--c-text); }
+.tr-quotes small { font-size: 11px; }
+.tr-agent-setup { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; font-size: 13px; }
+.tr-agent-setup summary { cursor: pointer; color: var(--c-text-2); font-weight: 600; }
+.tr-agent-setup code, .tr-key code { font-size: 12px; background: var(--c-surface-2); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.tr-key { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tr-key code { padding: 6px 8px; }
+.tr-alerts { display: flex; flex-direction: column; gap: 6px; }
+.tr-alert-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--c-surface-2); border: 1px solid var(--c-border); }
+.tr-alert-row.is-off { opacity: .6; }
+.tr-alert-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tr-alert-main b { font-size: 14px; color: var(--c-text); }
+.tr-alert-main b span { font-weight: 600; color: var(--c-text-2); }
+.tr-alert-main small { font-size: 12px; color: var(--c-text-3); overflow-wrap: anywhere; }
+.tr-hint { color: var(--c-text-3); font-weight: 400; }
+.tr-warn { margin: 0; font-size: 12px; color: var(--c-warning); }
+.tr-form .wide { grid-column: 1 / -1; }
+.tr-form button:disabled { opacity: .5; cursor: default; }
+.tr-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.tr-toggle { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--c-surface-2); border: 1px solid var(--c-border); cursor: pointer; }
+.tr-toggle input { margin-top: 3px; accent-color: var(--accent); }
+.tr-toggle span { display: flex; flex-direction: column; font-size: 13px; }
+.tr-toggle small { font-size: 11px; color: var(--c-text-3); }
+.tr-events { display: flex; flex-direction: column; }
+.tr-event { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; border-top: 1px solid var(--c-border); font-size: 13px; }
+.tr-event > .t-meta { width: 74px; flex-shrink: 0; }
+.tr-event-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tr-event-text small { color: var(--c-text-3); font-size: 12px; overflow-wrap: anywhere; }
+
+/* Grafiek (tijdelijke embed) */
+.tr-chart { display: flex; flex-direction: column; gap: 8px; }
+.tr-chart-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.tr-seg { display: flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: var(--c-surface-2); border: 1px solid var(--c-border); overflow-x: auto; max-width: 100%; }
+.tr-seg button { display: flex; flex-direction: column; align-items: center; padding: 5px 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--c-text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.tr-seg button small { font-size: 10px; font-weight: 500; color: var(--c-text-3); }
+.tr-seg button.is-on { background: var(--c-surface-3); color: var(--c-text); }
+.tr-chart-frame { width: 100%; height: min(72vh, 760px); min-height: 420px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: #131722; }

@@ -6,6 +6,17 @@
 
 export const RELEASES = [
   {
+    id: 96,
+    date: '2026-12-10',
+    title: 'Trading: prijsalerts en meldingen op je telefoon',
+    items: [
+      { area: 'app', text: 'Nieuwe tab Alerts: zet een alert op een level ("prijs kruist" of "M15/H1-close voorbij"). Je krijgt een pushmelding met de prijs, de tijd, of je in je venster zit en het volgende rode nieuws.' },
+      { area: 'app', text: 'Ook vanzelf een melding om 14:30 als je handelsvenster opent, 15 minuten vóór rood nieuws (USD/EUR/GBP), en vanaf 10 dagen vóór je 30-dagengrens.' },
+      { area: 'app', text: 'De prijzen komen van een kleine prijs-agent op je pc (MT5-demo, alleen lezen). Valt die op een werkdag uit, dan krijg je meteen de melding "Prijs-agent offline".' },
+      { area: 'app', text: 'Nieuwe tab Grafiek met je zes instrumenten en timeframes M15 t/m maand (tijdelijk, tekeningen worden nog niet bewaard). Atlas kan ook alerts voor je zetten.' },
+    ],
+  },
+  {
     id: 95,
     date: '2026-12-09',
     title: 'SPTS: accounts bedienen en meldingen op je telefoon',

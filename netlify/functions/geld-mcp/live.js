@@ -41,7 +41,7 @@ const AREA = {
   save_recap: 'recap', log_life: 'life', update_life: 'life', delete_life: 'life',
   log_food: 'nutrition', update_food_log: 'nutrition', delete_food_log: 'nutrition', save_meal_template: 'nutrition', set_nutrition_profile: 'nutrition', log_weight: 'nutrition',
   add_expense: 'geld', update_expense: 'geld', delete_expense: 'geld', process_bank_transaction: 'geld', sync_bank: 'geld', set_bank_rule: 'geld',
-  log_trade: 'trading', delete_trade: 'trading', save_outlook: 'trading', update_trading_account: 'trading', log_money_stream: 'geld',
+  log_trade: 'trading', delete_trade: 'trading', set_price_alert: 'trading', delete_price_alert: 'trading', save_outlook: 'trading', update_trading_account: 'trading', log_money_stream: 'geld',
   update_budget_config: 'geld', fill_recurring_income: 'geld', manage_category: 'geld', update_savings_account: 'geld',
 }
 const ACTIONS = ['created', 'updated', 'completed', 'reopened', 'deleted']

@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CalendarClock, Check, Database, LineChart, Newspaper, Target, TrendingUp, X } from 'lucide-react'
 import { Card, CardHeader, EmptyState, FilterTabs, KpiTile, Pill, ProgressBar } from '../components/ui'
 import { todayISO } from '../utils/recurrence'
 import { useTrading, accountStatus, filterNews, groupNews, mondayOf, addDays, net, r2 } from './useTrading'
+import { useTradingLive } from './useTradingLive'
+import AlertsView from './AlertsView'
+import ChartTab from './ChartTab'
 import './trading.css'
 
 // Hypex Trading (alleen admin): challenge-voortgang, journal, weekly outlook en nieuws.
@@ -10,6 +13,8 @@ import './trading.css'
 
 const TABS = [
   { value: 'overview', label: 'Overzicht' },
+  { value: 'chart', label: 'Grafiek' },
+  { value: 'alerts', label: 'Alerts' },
   { value: 'journal', label: 'Journal' },
   { value: 'outlook', label: 'Outlook' },
   { value: 'news', label: 'Nieuws' },
@@ -27,6 +32,13 @@ export default function TradingPage({ userId }) {
   const t = useTrading(userId)
   const [tab, setTabState] = useState(() => { try { return localStorage.getItem(TAB_KEY) || 'overview' } catch { return 'overview' } })
   const setTab = (v) => { setTabState(v); try { localStorage.setItem(TAB_KEY, v) } catch { /* */ } }
+  const live = useTradingLive(userId)
+  // Pushmelding (?page=trading&tab=alerts) → App zet de tab
+  useEffect(() => {
+    const on = (e) => { if (TABS.some(x => x.value === e.detail)) setTabState(e.detail) }
+    window.addEventListener('trading-tab', on)
+    return () => window.removeEventListener('trading-tab', on)
+  }, [])
   const today = todayISO()
   const st = useMemo(() => accountStatus(t.account, t.trades, today), [t.account, t.trades, today])
   const news = useMemo(() => filterNews(t.news, st?.rules.window), [t.news, st])
@@ -41,6 +53,8 @@ export default function TradingPage({ userId }) {
         {!t.loaded ? <p className="t-meta">Laden…</p>
           : t.missing ? <Card><EmptyState icon={Database} title="Database nog niet klaar" text="Draai supabase/migrations/add_trading.sql in Supabase → SQL Editor en herlaad de pagina." /></Card>
           : !t.account ? <Card><EmptyState icon={LineChart} title="Nog geen account" text="Vraag Atlas om je challenge-account aan te maken (balans en startbalans)." /></Card>
+          : tab === 'alerts' ? (live.missing ? <Card><EmptyState icon={Database} title="Alerts nog niet klaar" text="Draai supabase/migrations/add_trading_live.sql in Supabase → SQL Editor en herlaad de pagina." /></Card> : live.loaded ? <AlertsView live={live} /> : <p className="t-meta">Laden…</p>)
+          : tab === 'chart' ? <ChartTab live={live} />
           : tab === 'journal' ? <Journal trades={t.trades} today={today} onSave={t.updateTrade} />
           : tab === 'outlook' ? <Outlooks outlooks={t.outlooks} today={today} onSave={t.updateOutlook} />
           : tab === 'news' ? <News news={news} today={today} />

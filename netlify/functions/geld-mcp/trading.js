@@ -56,6 +56,14 @@ const TOOLS = [
     inputSchema: S({ balance: num('Balans in $'), phase: str('1, 2 of funded'), kind: str('challenge, funded of eigen', { enum: ['challenge', 'funded', 'eigen'] }), start_balance: num('Startbalans van de (nieuwe) fase'), phase_started: str('YYYY-MM-DD'), label: str('Label (geen accountnummer)') }) },
   { name: 'log_money_stream', description: 'Echt geld richting de Porsche: een payout van een funded account, inkomen uit online business of beleggingen (in euro). Challenge-winst telt niet (is kapitaal van de prop firm).',
     inputSchema: S({ source: str('trading_payout, business of beleggen', { enum: ['trading_payout', 'business', 'beleggen'] }), amount_eur: num('Bedrag in euro'), date: str('YYYY-MM-DD'), note: str('Korte notitie') }, ['source', 'amount_eur']) },
+  { name: 'list_price_alerts', description: 'Prijsalerts van Fachri (Trading → Alerts) + status van de prijs-agent op zijn pc (MT5-demo). Prijsalerts werken alleen als de agent online is.',
+    inputSchema: S({ include_fired: bool('Ook gevuurde alerts (laatste 10)') }), annotations: { readOnlyHint: true } },
+  { name: 'set_price_alert', description: 'Prijsalert zetten (of met id aanpassen) op een level dat Fachri noemt: "cross" = prijs kruist het level, "close_beyond" = candle sluit erboven/eronder op tf M15/M30/H1/H4/D (zijn close-back-regel). Hypex stuurt een pushmelding. Kies nooit zelf levels of richting voor hem; vraag als het onduidelijk is.',
+    inputSchema: S({ id: str('Bestaande alert aanpassen'), symbol: str('DXY, EURUSD, GBPUSD, EURGBP, XAUUSD of NAS100', { enum: ['DXY', 'EURUSD', 'GBPUSD', 'EURGBP', 'XAUUSD', 'NAS100'] }),
+      level: num('Prijsniveau'), kind: str('cross of close_beyond (standaard close_beyond als hij "close" zegt, anders cross)', { enum: ['cross', 'close_beyond'] }),
+      direction: str('above of below; verplicht bij close_beyond, weglaten bij cross = beide kanten', { enum: ['above', 'below'] }),
+      tf: str('Timeframe voor close_beyond', { enum: ['M15', 'M30', 'H1', 'H4', 'D'] }), note: str('Korte notitie, bv. "weekly high"'), active: bool('Aan/uit (bv. gevuurde alert opnieuw aanzetten)') }) },
+  { name: 'delete_price_alert', description: 'Prijsalert verwijderen.', inputSchema: S({ id: str('Alert-id') }, ['id']), annotations: { destructiveHint: true } },
 ]
 const NAMES = new Set(TOOLS.map(t => t.name))
 
@@ -63,6 +71,7 @@ const INSTRUCTIONS = 'Trading (Hypex Trading): Fachri tradet EURUSD/GBPUSD (rich
   + 'Regels: 1% risico (tijdens de challenge vast over de startbalans: 1% = $50, 0,5% = $25; funded over de actuele balans), max 1 trade per dag, venster 14:30–17:30 NL (daarbuiten alleen met volledig model op M15+ en zonder rood nieuws binnen 30 min), nooit onder M15, niet EURUSD en GBPUSD tegelijk, geen instap vóór rood nieuws, maandag = label. '
   + 'Jij: lots eerst (calc_lots), regelbreuk bovenaan, bij een instap kort met hooguit één waarschuwing, bij een scalp onder M15 eerst "nee" zonder getal tenzij hij aandringt; spreek hem aan op overtraden, revenge, achter prijs aan na een TP en van markt willen wisselen uit frustratie. '
   + 'NOOIT: trades voor hem kiezen, financieel/koop-verkoopadvies, winst beloven, inloggen of orders plaatsen, namen of accountnummers opslaan, cursusmateriaal verspreiden. '
+  + 'Prijsalerts (set_price_alert) alleen op levels die hij zelf noemt; ze werken als de prijs-agent op zijn pc online is (zeg het als hij offline is). '
   + 'Weekly outlook op zondag/maandag met save_outlook (vooraf vastgelegd, achteraf alleen scoren). Payouts/business-inkomen → log_money_stream (Porsche-meter).'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -157,6 +166,23 @@ async function accountStatus(sb, uid, a) {
   }
 }
 
+// Prijs-agent (fase 5a): online = laatste tick < 2 min geleden
+async function priceAgent(sb, uid) {
+  const { data, error } = await sb.from('trading_agent').select('last_seen, info').eq('user_id', uid).maybeSingle()
+  if (error || !data) return { online: false, status: error ? 'niet beschikbaar' : 'nog niet ingesteld' }
+  const online = !!data.last_seen && Date.now() - new Date(data.last_seen).getTime() < 2 * 60 * 1000
+  return { online, ...(data.last_seen ? { laatst_gezien: `${H.localDay(new Date(data.last_seen))} ${H.localHM(new Date(data.last_seen))}` } : { status: 'nog nooit verbonden' }) }
+}
+const slimAlert = (a) => {
+  const o = { id: a.id, symbol: a.symbol, kind: a.kind, level: a.level }
+  if (a.direction) o.direction = a.direction
+  if (a.tf) o.tf = a.tf
+  if (a.note) o.note = a.note
+  if (a.active === false && !a.fired_at) o.gepauzeerd = true
+  if (a.fired_at) Object.assign(o, { gevuurd: `${H.localDay(new Date(a.fired_at))} ${H.localHM(new Date(a.fired_at))}`, op: a.fired_price })
+  return o
+}
+
 async function porsche(sb, uid) {
   const [{ data: cfg }, { data: streams }] = await Promise.all([
     sb.from('budget_config').select('porsche').eq('user_id', uid).maybeSingle(),
@@ -209,6 +235,43 @@ async function callTool(sb, uid, name, args = {}) {
     return { logged: data, porsche: await porsche(sb, uid) }
   }
 
+  if (name === 'list_price_alerts') {
+    const [agent, act, fired] = await Promise.all([priceAgent(sb, uid),
+      sb.from('trading_alerts').select('id, symbol, kind, level, direction, tf, note, active, created_at').eq('user_id', uid).eq('active', true).order('created_at'),
+      args.include_fired ? sb.from('trading_alerts').select('id, symbol, kind, level, direction, tf, note, fired_at, fired_price').eq('user_id', uid).not('fired_at', 'is', null).order('fired_at', { ascending: false }).limit(10) : { data: null }])
+    if (act.error) throw new Error(act.error.message.includes('does not exist') ? 'Alerts nog niet beschikbaar: draai eerst de migratie add_trading_live.sql' : act.error.message)
+    return { prijs_agent: agent, alerts: (act.data || []).map(slimAlert), ...(fired.data ? { gevuurd: fired.data.map(slimAlert) } : {}) }
+  }
+
+  if (name === 'set_price_alert') {
+    const f = {}
+    for (const k of ['symbol', 'level', 'kind', 'direction', 'tf', 'note', 'active']) if (args[k] !== undefined) f[k] = args[k]
+    if (f.active === true) Object.assign(f, { fired_at: null, fired_price: null })
+    let row
+    if (args.id) {
+      const { data, error } = await sb.from('trading_alerts').update(f).eq('id', args.id).eq('user_id', uid).select('*').maybeSingle()
+      if (error) throw new Error(error.message)
+      H.need(data, 'Alert niet gevonden')
+      row = data
+    } else {
+      H.need(f.symbol && Number.isFinite(Number(f.level)), 'Geef symbol en level')
+      f.kind ||= 'cross'
+      if (f.kind === 'close_beyond') { H.need(f.direction, 'direction (above/below) is nodig bij close_beyond'); f.tf ||= 'M15' } else f.tf = null
+      const { data, error } = await sb.from('trading_alerts').insert({ ...f, user_id: uid, level: Number(f.level) }).select('*').single()
+      if (error) throw new Error(error.message.includes('does not exist') ? 'Alerts nog niet beschikbaar: draai eerst de migratie add_trading_live.sql' : error.message)
+      row = data
+    }
+    const agent = await priceAgent(sb, uid)
+    return { alert: slimAlert(row), prijs_agent: agent, ...(agent.online ? {} : { let_op: 'De prijs-agent is offline: de alert werkt pas als de pc aanstaat met MT5 en de agent.' }) }
+  }
+
+  if (name === 'delete_price_alert') {
+    const { data, error } = await sb.from('trading_alerts').delete().eq('id', args.id).eq('user_id', uid).select('id, symbol, level').maybeSingle()
+    if (error) throw new Error(error.message)
+    H.need(data, 'Alert niet gevonden')
+    return { deleted: data }
+  }
+
   const acc = await account(sb, uid)
   // Tijdens de challenge vast over de startbalans (1% = $50, ook als de balans zakt); pas funded groeit het risico mee met de balans
   const a = { ...acc, riskBase: acc.kind === 'challenge' ? acc.start_balance : acc.balance }
@@ -221,9 +284,10 @@ async function callTool(sb, uid, name, args = {}) {
   }
 
   if (name === 'get_trading') {
-    const [{ status, trades, daysLeft, deadline }, news, outlookR] = await Promise.all([
+    const [{ status, trades, daysLeft, deadline }, news, outlookR, agent, alertsR] = await Promise.all([
       accountStatus(sb, uid, a), loadNews(sb).then(l => filterNews(l, a.rules.window)),
       sb.from('trading_outlooks').select('*').eq('user_id', uid).eq('week', weekOf(today)).maybeSingle(),
+      priceAgent(sb, uid), sb.from('trading_alerts').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('active', true),
     ])
     const wk = trades.filter(t => t.date >= weekOf(today))
     const closedWk = wk.filter(t => t.status === 'closed')
@@ -239,6 +303,7 @@ async function callTool(sb, uid, name, args = {}) {
       ...(alerts.length ? { alerts } : {}), account: status,
       deze_week: { trades: closedWk.length, R: r2(closedWk.reduce((s, t) => s + Number(t.result_r || 0), 0)), pnl: r2(closedWk.reduce((s, t) => s + net(t), 0)), open: open.length, overgeslagen: wk.filter(t => t.status === 'skipped').length },
       ...(o ? { outlook: { week: o.week, pair: o.pair, dxy_close: o.dxy_close, primary_draw: o.primary_draw, secondary_draw: o.secondary_draw, scenarios: o.scenarios, ...(o.score != null ? { score: o.score } : {}) } } : { outlook: 'nog niet gemaakt' }),
+      prijs_agent: { ...agent, actieve_alerts: alertsR.count || 0 },
       nieuws_vandaag: groupNews(news.filter(n => n.day === today)).map(slimNews),
       nieuws_week: groupNews(news.filter(n => n.day > today && n.day <= H.addDays(weekOf(today), 6))).filter(n => n.impact === 'rood').map(slimNews),
     }

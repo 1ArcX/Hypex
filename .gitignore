@@ -22,3 +22,9 @@ test-*.cjs
 test-*.js
 scratch/
 jarvis-videos/
+
+# Prijs-agent: lokale instellingen (agent-sleutel), status en logs
+tools/price-agent/config.json
+tools/price-agent/state.json
+tools/price-agent/agent.log*
+__pycache__/

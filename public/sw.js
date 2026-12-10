@@ -36,7 +36,7 @@ self.addEventListener('push', e => {
       badge:             ICON,
       tag:               data.tag   || 'hypex',
       renotify:          !!data.renotify,
-      requireInteraction: false,
+      requireInteraction: !!data.sticky,
       data:              { url: data.url || '/' },
     })
   )
