@@ -19,7 +19,7 @@ export function pipText(symbol, diff) {
 }
 export const pipsOf = (symbol, diff) => (/JPY/.test(symbol) ? Math.abs(diff) / 0.01 : Math.abs(diff) / 0.0001)
 /** Lots = (startbalans × risico%) ÷ (stop-pips × $10), naar beneden afgerond op 0,01. */
-export const lotsFor = (base, riskPct, stopPips) => (stopPips > 0 ? Math.floor(((base * riskPct) / 100) / (stopPips * 10) * 100) / 100 : null)
+export const lotsFor = (base, riskPct, stopPips) => { const p = Math.round(stopPips * 10) / 10; return p > 0 ? Math.floor(Math.round(((base * riskPct) / 100) / (p * 10) * 1e6) / 1e4) / 100 : null }
 const isFx = (s) => !['DXY', 'NAS100', 'XAUUSD'].includes(s)
 const price = (s, v) => Number(v).toFixed(digits(s))
 
@@ -132,7 +132,7 @@ export function registerHypexOverlays() {
     name: 'hxNews', totalStep: 2, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
     createPointFigures: ({ coordinates, bounding, overlay }) => [
       { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: coordinates[0].x, y: 0 }, { x: coordinates[0].x, y: bounding.height }] }, styles: { color: 'rgba(244,63,94,0.7)', size: 1, style: 'dashed' } },
-      label(coordinates[0].x + 4, 12, overlay.extendData?.text || 'Nieuws', '#f43f5e', 'left'),
+      label(coordinates[0].x + 4, 12 + (overlay.extendData?.row || 0) * 22, overlay.extendData?.text || 'Nieuws', '#f43f5e', 'left'),
     ],
   })
 }

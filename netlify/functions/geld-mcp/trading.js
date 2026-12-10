@@ -63,6 +63,9 @@ const TOOLS = [
       level: num('Prijsniveau'), kind: str('cross of close_beyond (standaard close_beyond als hij "close" zegt, anders cross)', { enum: ['cross', 'close_beyond'] }),
       direction: str('above of below; verplicht bij close_beyond, weglaten bij cross = beide kanten', { enum: ['above', 'below'] }),
       tf: str('Timeframe voor close_beyond', { enum: ['M15', 'M30', 'H1', 'H4', 'D'] }), note: str('Korte notitie, bv. "weekly high"'), active: bool('Aan/uit (bv. gevuurde alert opnieuw aanzetten)') }) },
+  { name: 'get_chart', description: 'Live koersen en wat Fachri in de Hypex-grafiek heeft getekend (Trading → Grafiek, data van de prijs-agent op zijn pc). Zonder symbol: koers + dagverandering van DXY (berekend), EURUSD, GBPUSD, EURGBP, XAUUSD, NAS100 en hoeveel tekeningen per instrument. Met symbol: ook hoog/laag van vandaag, gisteren, deze en vorige week, de laatste candles op tf, en zijn tekeningen uitgelezen: long/short-posities (instap, stop, target, pips, RR, lots bij zijn risico, afstand tot de prijs en of instap/stop/target al geraakt is), horizontale lijnen/rays (met alert?), zones (prijs erin/erboven/eronder), trendlijnen, kanalen, tekst. Beschrijf wat er staat; geen advies of eigen levels.',
+    inputSchema: S({ symbol: str('Instrument voor details', { enum: ['DXY', 'EURUSD', 'GBPUSD', 'EURGBP', 'XAUUSD', 'NAS100'] }), tf: str('Timeframe van de candles (standaard M15)', { enum: ['M15', 'M30', 'H1', 'H4', 'D', 'W', 'M'] }),
+      candles: num('Aantal laatste candles (standaard 12, max 60; 0 = geen)') }), annotations: { readOnlyHint: true } },
   { name: 'delete_price_alert', description: 'Prijsalert verwijderen.', inputSchema: S({ id: str('Alert-id') }, ['id']), annotations: { destructiveHint: true } },
 ]
 const NAMES = new Set(TOOLS.map(t => t.name))
@@ -71,12 +74,14 @@ const INSTRUCTIONS = 'Trading (Hypex Trading): Fachri tradet EURUSD/GBPUSD (rich
   + 'Regels: 1% risico (tijdens de challenge vast over de startbalans: 1% = $50, 0,5% = $25; funded over de actuele balans), max 1 trade per dag, venster 14:30–17:30 NL (daarbuiten alleen met volledig model op M15+ en zonder rood nieuws binnen 30 min), nooit onder M15, niet EURUSD en GBPUSD tegelijk, geen instap vóór rood nieuws, maandag = label. '
   + 'Jij: lots eerst (calc_lots), regelbreuk bovenaan, bij een instap kort met hooguit één waarschuwing, bij een scalp onder M15 eerst "nee" zonder getal tenzij hij aandringt; spreek hem aan op overtraden, revenge, achter prijs aan na een TP en van markt willen wisselen uit frustratie. '
   + 'NOOIT: trades voor hem kiezen, financieel/koop-verkoopadvies, winst beloven, inloggen of orders plaatsen, namen of accountnummers opslaan, cursusmateriaal verspreiden. '
+  + 'get_chart = live koersen + zijn tekeningen in de Hypex-grafiek (posities, levels, zones); vertel wat er staat en hoe ver de prijs ervan af is, kies geen levels en geef geen instapadvies. '
   + 'Prijsalerts (set_price_alert) alleen op levels die hij zelf noemt; ze werken als de prijs-agent op zijn pc online is (zeg het als hij offline is). '
   + 'Weekly outlook op zondag/maandag met save_outlook (vooraf vastgelegd, achteraf alleen scoren). Payouts/business-inkomen → log_money_stream (Porsche-meter).'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const pipSize = (inst) => (/JPY/i.test(inst || '') ? 0.01 : /XAU/i.test(inst || '') ? 0.1 : 0.0001)
-const lotsFor = (balance, riskPct, pips) => (pips > 0 ? Math.floor((balance * riskPct / 100) / (pips * 10) * 100) / 100 : null)
+// pips eerst op 0,1 afronden (1.0800 − 1.0790 = 0.0010000000000000009 → anders 0,49 i.p.v. 0,50 lots)
+const lotsFor = (balance, riskPct, pips) => { const p = Math.round(pips * 10) / 10; return p > 0 ? Math.floor(Math.round((balance * riskPct / 100) / (p * 10) * 1e6) / 1e4) / 100 : null }
 // Vensters (NL-tijd): London 09:00–14:30, US 14:30–17:30 (grenzen inclusief), anders 'ander'
 const windowOf = (hm) => (!hm ? null : hm >= '14:30' && hm <= '17:30' ? 'us' : hm >= '09:00' && hm < '14:30' ? 'london' : 'ander')
 const closeDay = (t) => t.close_date || t.date
@@ -183,6 +188,83 @@ const slimAlert = (a) => {
   return o
 }
 
+// ── Hypex-grafiek (fase 5b): koersen, candles en tekeningen uitlezen ─────────
+const WATCH = ['DXY', 'EURUSD', 'GBPUSD', 'EURGBP', 'XAUUSD', 'NAS100']
+const DIGITS = { DXY: 3, XAUUSD: 2, NAS100: 1 }
+const digitsOf = (s) => DIGITS[s] ?? (/JPY/.test(s) ? 3 : 5)
+const px = (s, v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(Number(v).toFixed(digitsOf(s))))
+const fxSym = (s) => !['DXY', 'NAS100', 'XAUUSD'].includes(s)
+const unitOf = (s) => (s === 'DXY' || s === 'NAS100' ? 'punten' : s === 'XAUUSD' ? 'dollar' : 'pips')
+const gap = (s, d) => { const a = Math.abs(d); return s === 'DXY' ? Math.round(a * 1000) / 1000 : s === 'NAS100' ? Math.round(a * 10) / 10 : s === 'XAUUSD' ? r2(a) : Math.round(a / pipSize(s) * 10) / 10 }
+const stamp = (ms) => `${H.localDay(new Date(ms))} ${H.localHM(new Date(ms))}`
+const KIND_NL = { hline: 'horizontale lijn', hray: 'horizontale ray', trend: 'trendlijn', channel: 'parallel kanaal', rect: 'zone', position: 'positie', text: 'tekst' }
+
+async function loadPrices(sb, uid) {
+  const { data, error } = await sb.from('trading_prices').select('data, updated_at').eq('user_id', uid).maybeSingle()
+  if (error) throw new Error(error.message.includes('does not exist') ? 'Grafiekdata nog niet beschikbaar: draai eerst de migratie add_trading_live.sql' : error.message)
+  return { prices: data?.data || {}, updated: data?.updated_at || null }
+}
+const quote = (s, p) => (p?.b == null ? null : { prijs: px(s, p.b), ...(p.o ? { dag_verandering_pct: r2((p.b - p.o) / p.o * 100), dag_open: px(s, p.o) } : {}) })
+
+async function candlesOf(sb, uid, symbol, tf, { limit = 12, since = null } = {}) {
+  let q = sb.from('trading_candles').select('t, o, h, l, c').eq('user_id', uid).eq('symbol', symbol).eq('tf', tf)
+  q = since ? q.gte('t', new Date(since).toISOString()).order('t', { ascending: true }).limit(limit) : q.order('t', { ascending: false }).limit(limit)
+  const { data, error } = await q
+  if (error) throw new Error(error.message)
+  const rows = (data || []).map(r => ({ t: new Date(r.t).getTime(), o: r.o, h: r.h, l: r.l, c: r.c }))
+  return since ? rows : rows.reverse()
+}
+
+// Long/short-tekening tegen de M15-candles sinds hij getekend is: instap geraakt? daarna eerst stop of target?
+function positionStatus(pos, bars) {
+  const long = pos.target != null ? pos.target > pos.entry : pos.stop < pos.entry
+  let filled = null
+  for (const b of bars) {
+    if (b.t < pos.from - 15 * 60000) continue
+    if (!filled) { if (b.l <= pos.entry && b.h >= pos.entry) filled = b.t; else continue }
+    const hitStop = long ? b.l <= pos.stop : b.h >= pos.stop
+    const hitTarget = pos.target != null && (long ? b.h >= pos.target : b.l <= pos.target)
+    if (hitStop && hitTarget) return { status: 'stop en target in dezelfde candle (onduidelijk welke eerst)', instap_geraakt: stamp(filled), om: stamp(b.t) }
+    if (hitStop) return { status: 'stop geraakt', instap_geraakt: stamp(filled), om: stamp(b.t) }
+    if (hitTarget) return { status: 'target geraakt', instap_geraakt: stamp(filled), om: stamp(b.t) }
+  }
+  return filled ? { status: 'instap geraakt, loopt nog', instap_geraakt: stamp(filled) } : { status: 'instap nog niet geraakt' }
+}
+
+function readDrawing(row, s, price, alertsByDrawing, riskBase, riskPct) {
+  const pts = (row.data?.points || []).filter(p => Number.isFinite(Number(p.value)))
+  if (!pts.length && row.data?.price != null) pts.push({ value: Number(row.data.price) })
+  if (!pts.length) return null
+  const o = { id: row.id, soort: KIND_NL[row.kind] || row.kind }
+  const rel = (v) => (price == null ? {} : { [`afstand_${unitOf(s)}`]: gap(s, v - price), prijs_staat: price > v ? 'erboven' : price < v ? 'eronder' : 'erop' })
+  if (row.kind === 'hline' || row.kind === 'hray') {
+    Object.assign(o, { level: px(s, pts[0].value), ...rel(pts[0].value) })
+    if (row.data?.seed) o.uit_lijst = true
+    const al = alertsByDrawing.get(row.id)
+    o.alert = al ? (al.kind === 'close_beyond' ? `${al.tf}-close ${al.direction === 'above' ? 'boven' : 'onder'}` : 'kruisen') : false
+  } else if (row.kind === 'rect') {
+    const top = Math.max(pts[0].value, pts[1]?.value ?? pts[0].value), bot = Math.min(pts[0].value, pts[1]?.value ?? pts[0].value)
+    Object.assign(o, { boven: px(s, top), onder: px(s, bot), ...(pts[0].timestamp ? { vanaf: stamp(pts[0].timestamp) } : {}) })
+    if (price != null) Object.assign(o, price > top ? { prijs_staat: 'erboven', [`afstand_${unitOf(s)}`]: gap(s, price - top) } : price < bot ? { prijs_staat: 'eronder', [`afstand_${unitOf(s)}`]: gap(s, bot - price) } : { prijs_staat: 'in de zone' })
+  } else if (row.kind === 'position') {
+    const [e, st, tg] = pts
+    if (!st) return null
+    const long = st.value < e.value
+    const stopDiff = Math.abs(e.value - st.value)
+    Object.assign(o, { richting: long ? 'long' : 'short', instap: px(s, e.value), stop: px(s, st.value), [`stop_${unitOf(s)}`]: gap(s, stopDiff) })
+    if (tg) Object.assign(o, { target: px(s, tg.value), [`target_${unitOf(s)}`]: gap(s, tg.value - e.value), rr: stopDiff ? r2(Math.abs(tg.value - e.value) / stopDiff) : null })
+    if (fxSym(s)) Object.assign(o, { lots: lotsFor(riskBase, riskPct, stopDiff / pipSize(s)), risico: `$${r2(riskBase * riskPct / 100)} (${riskPct}%)` })
+    if (price != null) Object.assign(o, { [`prijs_tot_instap_${unitOf(s)}`]: gap(s, e.value - price) })
+    if (e.timestamp) o.getekend_bij = stamp(e.timestamp)
+    o._pos = { entry: e.value, stop: st.value, target: tg?.value ?? null, from: e.timestamp || 0 }
+  } else if (row.kind === 'trend' || row.kind === 'channel') {
+    o.punten = pts.map(p => ({ ...(p.timestamp ? { tijd: stamp(p.timestamp) } : {}), prijs: px(s, p.value) }))
+  } else if (row.kind === 'text') {
+    Object.assign(o, { tekst: row.data?.text || '', prijs: px(s, pts[0].value), ...(pts[0].timestamp ? { tijd: stamp(pts[0].timestamp) } : {}) })
+  }
+  return o
+}
+
 async function porsche(sb, uid) {
   const [{ data: cfg }, { data: streams }] = await Promise.all([
     sb.from('budget_config').select('porsche').eq('user_id', uid).maybeSingle(),
@@ -276,6 +358,48 @@ async function callTool(sb, uid, name, args = {}) {
   // Tijdens de challenge vast over de startbalans (1% = $50, ook als de balans zakt); pas funded groeit het risico mee met de balans
   const a = { ...acc, riskBase: acc.kind === 'challenge' ? acc.start_balance : acc.balance }
 
+  if (name === 'get_chart') {
+    const [{ prices, updated }, agent] = await Promise.all([loadPrices(sb, uid), priceAgent(sb, uid)])
+    const base = { prijs_agent: agent, ...(updated ? { koersen_van: stamp(new Date(updated).getTime()) } : {}) }
+    if (!args.symbol) {
+      const { data: dr } = await sb.from('trading_drawings').select('symbol').eq('user_id', uid)
+      const count = {}
+      for (const d of dr || []) count[d.symbol] = (count[d.symbol] || 0) + 1
+      return { ...base, koersen: Object.fromEntries(WATCH.map(sym => [sym, quote(sym, prices[sym])])), tekeningen_per_instrument: count, let_op: 'DXY is berekend uit de zes paren van de MT5-demo en kan een paar punten afwijken van TVC:DXY.' }
+    }
+    const sym = args.symbol
+    H.need(WATCH.includes(sym), `symbol moet een van ${WATCH.join(', ')} zijn`)
+    const tf = args.tf || 'M15', n = Math.min(60, Math.max(0, Math.round(args.candles ?? 12)))
+    const price = prices[sym]?.b ?? null
+    const [days, weeks, recent, drawingsR, alertsR] = await Promise.all([
+      candlesOf(sb, uid, sym, 'D', { limit: 2 }), candlesOf(sb, uid, sym, 'W', { limit: 2 }),
+      n ? candlesOf(sb, uid, sym, tf, { limit: n }) : [],
+      sb.from('trading_drawings').select('id, kind, data, color, created_at').eq('user_id', uid).eq('symbol', sym).order('created_at'),
+      sb.from('trading_alerts').select('id, kind, direction, tf, drawing_id').eq('user_id', uid).eq('active', true).not('drawing_id', 'is', null),
+    ])
+    if (drawingsR.error) throw new Error(drawingsR.error.message)
+    const byDrawing = new Map((alertsR.data || []).map(x => [x.drawing_id, x]))
+    const hl = (c) => (c ? { hoog: px(sym, c.h), laag: px(sym, c.l), open: px(sym, c.o), ...(c !== days.at(-1) && c !== weeks.at(-1) ? { close: px(sym, c.c) } : {}) } : null)
+    const drawings = (drawingsR.data || []).map(r => readDrawing(r, sym, price, byDrawing, Number(a.riskBase), Number(a.rules.risk_pct))).filter(Boolean)
+    // Posities nalopen tegen de M15-candles sinds ze getekend zijn
+    for (const d of drawings) {
+      if (!d._pos) continue
+      if (d._pos.from) Object.assign(d, positionStatus(d._pos, await candlesOf(sb, uid, sym, 'M15', { since: d._pos.from - 15 * 60000, limit: 2000 })))
+      delete d._pos
+    }
+    const levels = drawings.filter(d => d.level != null).sort((x, y) => y.level - x.level)
+    return {
+      ...base, symbol: sym, ...quote(sym, prices[sym]),
+      vandaag: hl(days.at(-1)), gisteren: hl(days.length > 1 ? days[0] : null), deze_week: hl(weeks.at(-1)), vorige_week: hl(weeks.length > 1 ? weeks[0] : null),
+      ...(price != null && levels.length ? { dichtstbijzijnde_levels: { erboven: levels.filter(l => l.level > price).at(-1)?.level ?? null, eronder: levels.find(l => l.level < price)?.level ?? null } } : {}),
+      ...(recent.length ? { [`candles_${tf}`]: recent.map(c => [H.localHM(new Date(c.t)), px(sym, c.o), px(sym, c.h), px(sym, c.l), px(sym, c.c)]), candles_formaat: '[tijd NL, open, hoog, laag, close], oudste eerst; de laatste loopt nog' } : {}),
+      posities: drawings.filter(d => d.soort === 'positie'),
+      levels,
+      overig: drawings.filter(d => d.soort !== 'positie' && d.level == null),
+      eenheid: unitOf(sym),
+    }
+  }
+
   if (name === 'calc_lots') {
     const inst = args.instrument || 'EURUSD', risk = Number(args.risk_pct || a.rules.risk_pct)
     const pips = args.stop_pips ? Number(args.stop_pips) : (args.entry && args.stop ? Math.abs(args.entry - args.stop) / pipSize(inst) : null)
@@ -304,6 +428,7 @@ async function callTool(sb, uid, name, args = {}) {
       deze_week: { trades: closedWk.length, R: r2(closedWk.reduce((s, t) => s + Number(t.result_r || 0), 0)), pnl: r2(closedWk.reduce((s, t) => s + net(t), 0)), open: open.length, overgeslagen: wk.filter(t => t.status === 'skipped').length },
       ...(o ? { outlook: { week: o.week, pair: o.pair, dxy_close: o.dxy_close, primary_draw: o.primary_draw, secondary_draw: o.secondary_draw, scenarios: o.scenarios, ...(o.score != null ? { score: o.score } : {}) } } : { outlook: 'nog niet gemaakt' }),
       prijs_agent: { ...agent, actieve_alerts: alertsR.count || 0 },
+      koersen: await loadPrices(sb, uid).then(({ prices }) => Object.fromEntries(WATCH.filter(x => prices[x]?.b != null).map(x => [x, quote(x, prices[x])]))).catch(() => undefined),
       nieuws_vandaag: groupNews(news.filter(n => n.day === today)).map(slimNews),
       nieuws_week: groupNews(news.filter(n => n.day > today && n.day <= H.addDays(weekOf(today), 6))).filter(n => n.impact === 'rood').map(slimNews),
     }
@@ -455,4 +580,4 @@ async function callTool(sb, uid, name, args = {}) {
   throw new Error(`Onbekende tool: ${name}`)
 }
 
-module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, signals, porsche, filterNews, loadNews, _t: { lotsFor, windowOf, filterNews, groupNews } }
+module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, signals, porsche, filterNews, loadNews, _t: { lotsFor, windowOf, filterNews, groupNews, readDrawing, positionStatus } }

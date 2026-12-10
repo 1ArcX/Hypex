@@ -6,6 +6,17 @@
 
 export const RELEASES = [
   {
+    id: 98,
+    date: '2026-12-10',
+    title: 'Atlas leest je grafiek mee',
+    items: [
+      { area: 'trading', text: 'Atlas kan nu je live koersen zien en wat je in de grafiek hebt getekend: long/short-posities met instap, stop, target, RR en lots, en of instap, stop of target al geraakt is.' },
+      { area: 'trading', text: 'Hij weet ook hoe ver de prijs van je lijnen en zones af zit, welke lijnen een alert hebben, en de hoog/laag van vandaag, gisteren en deze week.' },
+      { area: 'trading', text: 'Nieuws dat dicht op elkaar valt (bijvoorbeeld rentebesluit + persconferentie) overlapt niet meer in de grafiek.' },
+      { area: 'trading', text: 'Lots bij een ronde stop kloppen nu precies (10 pips = 0,50 lots in plaats van 0,49).' },
+    ],
+  },
+  {
     id: 97,
     date: '2026-12-10',
     title: 'Trading: eigen grafiek met tekentools',

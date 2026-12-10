@@ -133,9 +133,20 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
       const at = (hm) => { const [h, m] = hm.split(':').map(Number); const x = new Date(day); x.setHours(h, m, 0, 0); return x.getTime() }
       chart.createOverlay({ name: 'hxBand', groupId: 'session', lock: true, zLevel: -1, points: [{ timestamp: at(ws) }, { timestamp: Math.min(at(we), last.getTime()) }] })
     }
+    // Nieuws op hetzelfde moment = één streep; dicht op elkaar (< 3 u) = label een regel lager
+    const groups = new Map()
     for (const n of opts.current.news) {
       if (!n.red || n.at < data[0].timestamp || n.at > last.getTime()) continue
-      chart.createOverlay({ name: 'hxNews', groupId: 'session', lock: true, points: [{ timestamp: n.at }], extendData: { text: `${n.time} ${n.title}` } })
+      if (!groups.has(n.at)) groups.set(n.at, { at: n.at, time: n.time, titles: [] })
+      const g = groups.get(n.at)
+      if (!g.titles.includes(n.title)) g.titles.push(n.title)
+    }
+    let prevAt = -Infinity, row = 0
+    for (const g of [...groups.values()].sort((a, b) => a.at - b.at)) {
+      row = g.at - prevAt < 3 * 3600000 ? row + 1 : 0
+      prevAt = g.at
+      const text = `${g.time} ${g.titles.slice(0, 2).join(' + ')}${g.titles.length > 2 ? ` +${g.titles.length - 2}` : ''}`
+      chart.createOverlay({ name: 'hxNews', groupId: 'session', lock: true, points: [{ timestamp: g.at }], extendData: { text, row: row % 3 } })
     }
   }, [])
 
