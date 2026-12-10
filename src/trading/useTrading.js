@@ -61,7 +61,7 @@ export function accountStatus(a, trades, today) {
   const targetPct = String(a.phase) === '2' ? rules.phase2_target_pct : rules.target_pct
   const target = a.kind === 'challenge' ? r2(start * targetPct / 100) : null
   const profit = r2(balance - start)
-  const todayNet = closed.filter(t => t.date === today).reduce((s, t) => s + net(t), 0)
+  const todayNet = r2(closed.filter(t => closeDay(t) === today).reduce((s, t) => s + net(t), 0))
   const dailyLimit = r2((balance - todayNet) * rules.daily_loss_pct / 100)
   const floor = r2(start * (1 - rules.max_loss_pct / 100))
   // Laatste gesloten trade uit de journal (niet de balansdatum); Funding Pips: elke 30 dagen een trade volledig sluiten
@@ -69,7 +69,7 @@ export function accountStatus(a, trades, today) {
   const deadline = last ? addDays(last, rules.inactivity_days) : null
   const daysLeft = deadline ? daysBetween(today, deadline) : null
   return {
-    rules, start, balance, target, targetPct, profit, floor,
+    rules, start, balance, target, targetPct, profit, floor, todayNet, dailyLimit, dayStart: r2(balance - todayNet), phaseTrades,
     dailyRoom: r2(dailyLimit + Math.min(0, todayNet)), maxRoom: r2(balance - floor),
     days: new Set(phaseTrades.map(closeDay)).size, last, sinceLast: last ? daysBetween(last, today) : null, deadline, daysLeft,
   }

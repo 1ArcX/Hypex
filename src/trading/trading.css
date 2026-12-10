@@ -166,3 +166,102 @@
   .hc-chart { height: 62vh; min-height: 320px; }
   .hc-title { max-width: 90%; }
 }
+
+/* Overzicht (dec 2026): rustige kaarten, klein label + groot getal */
+.tr-wrap.is-mid { max-width: 1240px; }
+.ov { display: flex; flex-direction: column; gap: 14px; }
+.ov-card { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-lg); padding: 18px 20px; min-width: 0; box-sizing: border-box; }
+.ov-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ov-head h2 { margin: 0; font-size: 20px; font-weight: 700; color: var(--c-text); }
+.ov-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.ov-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--c-border-strong); font-size: 12px; font-weight: 600; color: var(--c-text-2); }
+.ov-tag.is-on { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+.ov-tag.is-warn { color: var(--c-warning); border-color: color-mix(in srgb, var(--c-warning) 40%, transparent); margin-left: 6px; height: 20px; font-size: 11px; }
+.ov-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ov-stat { display: flex; flex-direction: column; gap: 10px; }
+.ov-label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--c-text-3); }
+.ov-stat b { font-size: 22px; font-weight: 600; color: var(--c-text); letter-spacing: -.01em; }
+.ov-stat small { font-size: 12px; color: var(--c-text-3); margin-top: -6px; }
+.ov .up { color: var(--c-success) !important; }
+.ov .down { color: var(--c-danger) !important; }
+.ov .warn { color: var(--c-warning) !important; }
+.ov-split { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 12px; }
+.ov-card-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 14px; color: var(--c-text-2); }
+.ov-card-head b { font-size: 20px; color: var(--c-text); font-weight: 600; }
+.ov-svg { width: 100%; height: auto; display: block; }
+.ov-grid { stroke: var(--c-border); stroke-width: 1; }
+.ov-ref { stroke-width: 1; stroke-dasharray: 4 4; stroke: var(--c-text-3); opacity: .6; }
+.ov-ref.doel { stroke: var(--c-success); }
+.ov-ref.grens { stroke: var(--c-danger); }
+.ov-axis { font-size: 10px; fill: var(--c-text-3); font-family: inherit; }
+.ov-empty { margin: 30px 0; text-align: center; }
+.ov-bars { display: flex; flex-direction: column; justify-content: space-between; gap: 22px; }
+.ov-meter { display: flex; flex-direction: column; gap: 10px; }
+.ov-meter-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; color: var(--c-text-2); }
+.ov-meter-top b { font-size: 20px; color: var(--c-text); font-weight: 600; }
+.ov-meter small { align-self: flex-end; font-size: 12px; color: var(--c-text-3); }
+.ov-track { position: relative; height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, var(--c-surface-2)); }
+.ov-track i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }
+.ov-track em { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--c-text); box-shadow: 0 0 0 2px var(--c-surface); }
+.ov-track.thin { height: 4px; margin-top: 14px; background: var(--c-surface-2); }
+.ov-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 14px; border-top: 1px solid var(--c-border); }
+.ov-mini span { display: block; font-size: 12px; color: var(--c-text-3); }
+.ov-mini b { font-size: 14px; color: var(--c-text); }
+.ov-h { margin: 6px 0 -2px; font-size: 15px; font-weight: 700; color: var(--c-text); }
+.ov-objectives { display: flex; flex-direction: column; gap: 10px; }
+.ov-obj-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.ov-obj-top b { font-size: 15px; color: var(--c-text); font-weight: 600; }
+.ov-obj-top span { font-size: 13px; color: var(--c-text-2); }
+.ov-obj-facts { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 8px; font-size: 13px; color: var(--c-text-3); }
+.ov-obj-facts b { color: var(--c-text-2); font-weight: 500; }
+.ov-obj.is-safe .ov-track i { background: var(--c-success); }
+.ov-obj.is-warn .ov-track i { background: var(--c-warning); }
+.ov-obj.is-bad .ov-track i { background: var(--c-danger); }
+.ov-obj.is-done .ov-track i { background: var(--c-success); }
+.ov-obj.is-done .ov-obj-top span { color: var(--c-success); font-weight: 600; }
+.ov-cal-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.ov-cal-title { min-width: 130px; text-align: center; font-size: 15px; color: var(--c-text); text-transform: capitalize; }
+.ov-iconbtn, .ov-pillbtn { height: 32px; min-width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--c-border-strong); border-radius: var(--r-md); background: var(--c-surface-2); color: var(--c-text-2); font: inherit; font-size: 13px; cursor: pointer; padding: 0 10px; }
+.ov-iconbtn { padding: 0; }
+.ov-iconbtn:hover, .ov-pillbtn:hover { color: var(--c-text); }
+.ov-cal-sum { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--c-border); border-radius: var(--r-md); font-size: 12px; color: var(--c-text-3); }
+.ov-cal-sum b { color: var(--c-text); }
+.ov-cal-sum i { width: 1px; height: 14px; background: var(--c-border-strong); }
+.ov-cal-body { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 14px; }
+.ov-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; align-content: start; }
+.ov-cal-dow { font-size: 12px; color: var(--c-text-3); text-align: center; padding-bottom: 6px; }
+.ov-weeks .ov-cal-dow { text-align: left; }
+.ov-day { position: relative; aspect-ratio: 1.15; min-height: 58px; border-radius: var(--r-sm); background: var(--c-surface-2); padding: 6px 8px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }
+.ov-day.is-out { opacity: .35; }
+.ov-day.is-today { box-shadow: inset 0 0 0 1px var(--accent-border); }
+.ov-day.is-today .ov-day-n { color: var(--accent); font-weight: 700; }
+.ov-day.has.up { background: color-mix(in srgb, var(--c-success) 12%, var(--c-surface-2)); }
+.ov-day.has.down { background: color-mix(in srgb, var(--c-danger) 12%, var(--c-surface-2)); }
+.ov-day-n { font-size: 13px; color: var(--c-text-3); }
+.ov-day-v { align-self: flex-end; text-align: right; font-size: 12px; font-weight: 600; display: flex; flex-direction: column; color: var(--c-text); }
+.ov-day.up .ov-day-v { color: var(--c-success); }
+.ov-day.down .ov-day-v { color: var(--c-danger); }
+.ov-day-v small { font-size: 10px; font-weight: 500; color: var(--c-text-3); }
+.ov-weeks { display: flex; flex-direction: column; gap: 6px; }
+.ov-week { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-md); background: var(--c-surface-2); font-size: 13px; }
+.ov-week > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ov-week b { color: var(--c-text); }
+.ov-week small { font-size: 11px; color: var(--c-text-3); }
+.ov-week span { color: var(--c-text-2); }
+.ov-news { display: flex; gap: 10px; align-items: flex-start; padding: 14px 18px; color: var(--c-text-3); }
+.ov-news p { margin: 0; font-size: 14px; color: var(--c-text); }
+.ov-news small { display: block; margin-top: 3px; font-size: 12px; color: var(--c-text-3); }
+@media (max-width: 1000px) {
+  .ov-split, .ov-cal-body { grid-template-columns: minmax(0, 1fr); }
+  .ov-weeks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .ov-weeks .ov-cal-dow { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) {
+  .ov-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ov-card { padding: 14px; }
+  .ov-stat b { font-size: 18px; }
+  .ov-day { aspect-ratio: auto; min-height: 50px; padding: 4px 5px; }
+  .ov-day-v small { display: none; }
+  .ov-day-v { font-size: 10px; }
+  .ov-cal-sum { margin-left: 0; }
+}

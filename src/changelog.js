@@ -6,6 +6,17 @@
 
 export const RELEASES = [
   {
+    id: 99,
+    date: '2026-12-10',
+    title: 'Trading: nieuw overzicht',
+    items: [
+      { area: 'trading', text: 'Het Overzicht is opnieuw ontworpen: rustige kaarten met accountgrootte, resultaat van vandaag, startdatum en inactiviteit, en een balanscurve met start, doel en grens.' },
+      { area: 'trading', text: 'Nieuw: gemiddelde winst, winratio, gemiddeld verlies en profit factor van deze fase.' },
+      { area: 'trading', text: 'Doelen met dunne balken: max. dagverlies (met de grens van vandaag), max. verlies, winstdoel en handelsdagen. De balk kleurt oranje en rood als je dichter bij een limiet komt.' },
+      { area: 'trading', text: 'Dagoverzicht: een maandkalender met per dag je posities en resultaat, en rechts een samenvatting per week.' },
+    ],
+  },
+  {
     id: 98,
     date: '2026-12-10',
     title: 'Atlas leest je grafiek mee',

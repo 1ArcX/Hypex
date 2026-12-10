@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CalendarClock, Check, Database, LineChart, Newspaper, Target, TrendingUp, X } from 'lucide-react'
-import { Card, CardHeader, EmptyState, FilterTabs, KpiTile, Pill, ProgressBar } from '../components/ui'
+import { CalendarClock, Check, Database, LineChart, Newspaper, X } from 'lucide-react'
+import { Card, CardHeader, EmptyState, FilterTabs, Pill } from '../components/ui'
 import { todayISO } from '../utils/recurrence'
-import { useTrading, accountStatus, filterNews, groupNews, mondayOf, addDays, net, r2 } from './useTrading'
+import { useTrading, accountStatus, filterNews, mondayOf, addDays, net, r2 } from './useTrading'
 import { useTradingLive } from './useTradingLive'
 import AlertsView from './AlertsView'
 import ChartTab from './ChartTab'
+import OverviewView from './OverviewView'
 import './trading.css'
 
 // Hypex Trading (alleen admin): challenge-voortgang, journal, weekly outlook en nieuws.
@@ -45,7 +46,7 @@ export default function TradingPage({ userId }) {
 
   return (
     <div className="tr-page">
-      <div className={`tr-wrap${tab === 'chart' ? ' is-wide' : ''}`}>
+      <div className={`tr-wrap${tab === 'chart' ? ' is-wide' : tab === 'overview' ? ' is-mid' : ''}`}>
         <div className="tr-head">
           <h1 className="t-page hide-mobile">Trading</h1>
           <FilterTabs items={TABS} value={tab} onChange={setTab} label="Trading-weergave" />
@@ -58,68 +59,9 @@ export default function TradingPage({ userId }) {
           : tab === 'journal' ? <Journal trades={t.trades} today={today} onSave={t.updateTrade} />
           : tab === 'outlook' ? <Outlooks outlooks={t.outlooks} today={today} onSave={t.updateOutlook} />
           : tab === 'news' ? <News news={news} today={today} />
-          : <Overview account={t.account} st={st} trades={t.trades} news={news} outlooks={t.outlooks} today={today} />}
+          : <OverviewView account={t.account} st={st} trades={t.trades} news={news} outlooks={t.outlooks} today={today} />}
       </div>
     </div>
-  )
-}
-
-function Overview({ account, st, trades, news, outlooks, today }) {
-  const week = mondayOf(today)
-  const wk = trades.filter(x => x.date >= week)
-  const closed = wk.filter(x => x.status === 'closed')
-  const R = r2(closed.reduce((s, x) => s + Number(x.result_r || 0), 0))
-  const withRule = closed.filter(x => x.rules_followed != null)
-  const nextRed = groupNews(news).find(n => n.red && n.at > Date.now())
-  const outlook = outlooks.find(o => o.week === week)
-  const open = trades.filter(x => x.status === 'open')
-  const alerts = []
-  if (open.some(x => /EURUSD/.test(x.instrument)) && open.some(x => /GBPUSD/.test(x.instrument))) alerts.push('EURUSD en GBPUSD tegelijk open = 2% op één idee')
-  if (trades.filter(x => x.date === today && x.status !== 'skipped').length > st.rules.max_trades_day) alerts.push('Meer dan 1 trade vandaag — overtraden?')
-  // Inactiviteit (Funding Pips): elke 30 dagen een trade volledig sluiten; amber < 10 dagen, rood < 5
-  const inact = st.daysLeft == null ? null : st.daysLeft < 5 ? 'danger' : st.daysLeft < 10 ? 'warning' : 'neutral'
-  return (
-    <>
-      {alerts.map(a => <div key={a} className="tr-alert"><AlertTriangle size={14} aria-hidden="true" />{a}</div>)}
-      {inact && (
-        <div className={`tr-inact is-${inact}`} role={inact === 'neutral' ? undefined : 'alert'}>
-          <b>Inactiviteit: {st.daysLeft > 0 ? `nog ${st.daysLeft} ${st.daysLeft === 1 ? 'dag' : 'dagen'}` : st.daysLeft === 0 ? 'vandaag de laatste dag' : `${-st.daysLeft} dagen over de grens`} (vóór {shortDate(st.deadline)})</b>
-          {inact !== 'neutral' && <span>Sluit vóór {shortDate(st.deadline)} een trade volgens je plan; forceer geen slechte setup — een kleine trade met een echte setup is genoeg.</span>}
-        </div>
-      )}
-      <Card glow="accent">
-        <CardHeader icon={Target} title={`${account.label} · fase ${account.phase}`} action={<span className="t-meta tnum">balans {usd(st.balance)}</span>} />
-        {st.target != null && (
-          <>
-            <div className="tr-progress-top">
-              <span className="t-kpi tnum">{st.profit >= 0 ? '+' : ''}{usd(st.profit)}</span>
-              <span className="t-meta">van {usd(st.target)} ({st.targetPct}%) · nog {usd(Math.max(0, st.target - st.profit))}</span>
-            </div>
-            <ProgressBar value={Math.max(0, st.profit)} max={st.target} glow label="Voortgang fase-doel" />
-          </>
-        )}
-        <div className="tr-stats">
-          <div><span>Dagverlies-ruimte</span><b className="tnum">{usd(st.dailyRoom)}</b></div>
-          <div><span>Tot maxverlies</span><b className="tnum">{usd(st.maxRoom)}</b><small>bodem {usd(st.floor)}</small></div>
-          <div><span>Handelsdagen</span><b className="tnum">{st.days}/{st.rules.min_days}{st.days >= st.rules.min_days && <Check size={13} className="tr-ok" aria-label="minimum gehaald" />}</b>{st.days >= st.rules.min_days && <small>minimum gehaald</small>}</div>
-          <div><span>Laatste trade</span><b className="tnum">{st.sinceLast == null ? '—' : st.sinceLast === 0 ? 'vandaag' : `${st.sinceLast} d geleden`}</b></div>
-        </div>
-        {account.balance_date && <p className="t-meta" style={{ margin: '10px 0 0' }}>Balans bijgewerkt op {account.balance_date}. Geef Atlas je MT5-balans door als die afwijkt.</p>}
-      </Card>
-      <div className="tr-tiles">
-        <KpiTile icon={LineChart} value={closed.length} label="Trades deze week" sub="richtlijn 0–3" />
-        <KpiTile icon={TrendingUp} value={signR(R)} label="Resultaat week" tone={rTone(R)} dimWhenZero={false} />
-        <KpiTile icon={Check} value={withRule.length ? `${Math.round(withRule.filter(x => x.rules_followed).length / withRule.length * 100)}%` : '—'} label="Regels gevolgd" dimWhenZero={false} />
-        <KpiTile icon={CalendarClock} value={outlook ? (outlook.pair || '✓') : '—'} label={outlook ? 'Outlook deze week' : 'Outlook maken'} tone={outlook ? 'accent' : 'warning'} dimWhenZero={false} />
-      </div>
-      <Card>
-        <CardHeader icon={Newspaper} title="Eerstvolgende rode nieuws" />
-        {nextRed ? (
-          <p style={{ margin: 0, fontSize: 14 }}><b>{dayLabel(nextRed.day, today)} {nextRed.time}</b> · {nextRed.cur} {nextRed.label}{nextRed.inWin && <> · <Pill tone="warning">in venster</Pill></>}
-            <span className="t-meta" style={{ display: 'block', marginTop: 4 }}>Geen instap ervoor; erna pas na een M15-close.</span></p>
-        ) : <p className="t-meta" style={{ margin: 0 }}>Geen rood nieuws meer deze week.</p>}
-      </Card>
-    </>
   )
 }
 
