@@ -1,17 +1,33 @@
-import React, { useState } from 'react'
+import React, { Suspense, lazy, useState } from 'react'
 import { WATCH, fmtPrice, symbolLabel } from './useTradingLive'
 
-// Trading → Grafiek (fase 5a): tijdelijk de gratis TradingView-embed (live data, eigen tekentools, maar tekeningen
-// worden niet bewaard en er zijn geen alerts). Fase 5b vervangt dit door een eigen grafiek met bewaarde tekeningen.
+// Trading → Grafiek: de eigen Hypex-grafiek (chart/ChartView, candles van de prijs-agent, bewaarde tekeningen,
+// lijn → alert). De gratis TradingView-embed blijft als reserve (geen tekeningen bewaard; TVC:DXY mag daar niet).
+const ChartView = lazy(() => import('./chart/ChartView'))
 
-const TV_SYMBOL = { DXY: 'TVC:DXY', EURUSD: 'FX:EURUSD', GBPUSD: 'FX:GBPUSD', EURGBP: 'FX:EURGBP', XAUUSD: 'OANDA:XAUUSD', NAS100: 'OANDA:NAS100USD' }
+export default function ChartTab({ live, riskBase, riskPct, window, news }) {
+  const [tv, setTv] = useState(() => { try { return localStorage.getItem('trading_chart_tv') === '1' } catch { return false } })
+  const toggle = (v) => { setTv(v); try { localStorage.setItem('trading_chart_tv', v ? '1' : '0') } catch { /* */ } }
+  return (
+    <>
+      <div className="hc-switch">
+        <button type="button" className={!tv ? 'is-on' : ''} onClick={() => toggle(false)}>Hypex-grafiek</button>
+        <button type="button" className={tv ? 'is-on' : ''} onClick={() => toggle(true)}>TradingView</button>
+      </div>
+      {tv ? <TvEmbed live={live} />
+        : <Suspense fallback={<p className="t-meta">Grafiek laden…</p>}><ChartView live={live} riskBase={riskBase} riskPct={riskPct} window={window} news={news} onFallback={() => toggle(true)} /></Suspense>}
+    </>
+  )
+}
+
+const TV_SYMBOL = { DXY: 'CAPITALCOM:DXY', EURUSD: 'FX:EURUSD', GBPUSD: 'FX:GBPUSD', EURGBP: 'FX:EURGBP', XAUUSD: 'OANDA:XAUUSD', NAS100: 'OANDA:NAS100USD' }
 const TFS = [['M15', '15'], ['M30', '30'], ['H1', '60'], ['H4', '240'], ['D', 'D'], ['W', 'W'], ['M', 'M']]
-const SYM_KEY = 'trading_chart_symbol'
-const TF_KEY = 'trading_chart_tf'
+const SYM_KEY = 'trading_tv_symbol'
+const TF_KEY = 'trading_tv_tf'
 const read = (k, d) => { try { return localStorage.getItem(k) || d } catch { return d } }
 const write = (k, v) => { try { localStorage.setItem(k, v) } catch { /* */ } }
 
-export default function ChartTab({ live }) {
+function TvEmbed({ live }) {
   const [sym, setSym] = useState(() => read(SYM_KEY, 'DXY'))
   const [tf, setTf] = useState(() => read(TF_KEY, '15'))
   const src = `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(TV_SYMBOL[sym] || sym)}&interval=${tf}`
@@ -35,8 +51,8 @@ export default function ChartTab({ live }) {
       </div>
       <iframe key={src} className="tr-chart-frame" src={src} title={`Grafiek ${symbolLabel(sym)}`} allowFullScreen />
       <p className="t-meta" style={{ margin: 0 }}>
-        Tijdelijke grafiek: tekeningen worden hier niet bewaard. Zet je levels als alert in de tab Alerts.
-        {sym === 'DXY' && ' Hier is DXY de echte index (TVC); je alerts gebruiken DXY berekend uit MT5, die kan een paar punten afwijken.'}
+        Reserve-grafiek van TradingView: tekeningen worden hier niet bewaard en alerts zet je in de Hypex-grafiek of de tab Alerts.
+        {sym === 'DXY' && ' DXY komt hier van Capital.com (TVC:DXY mag niet in een embed); je alerts gebruiken DXY berekend uit MT5.'}
       </p>
     </div>
   )

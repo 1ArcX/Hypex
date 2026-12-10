@@ -45,7 +45,7 @@ export default function TradingPage({ userId }) {
 
   return (
     <div className="tr-page">
-      <div className="tr-wrap">
+      <div className={`tr-wrap${tab === 'chart' ? ' is-wide' : ''}`}>
         <div className="tr-head">
           <h1 className="t-page hide-mobile">Trading</h1>
           <FilterTabs items={TABS} value={tab} onChange={setTab} label="Trading-weergave" />
@@ -54,7 +54,7 @@ export default function TradingPage({ userId }) {
           : t.missing ? <Card><EmptyState icon={Database} title="Database nog niet klaar" text="Draai supabase/migrations/add_trading.sql in Supabase → SQL Editor en herlaad de pagina." /></Card>
           : !t.account ? <Card><EmptyState icon={LineChart} title="Nog geen account" text="Vraag Atlas om je challenge-account aan te maken (balans en startbalans)." /></Card>
           : tab === 'alerts' ? (live.missing ? <Card><EmptyState icon={Database} title="Alerts nog niet klaar" text="Draai supabase/migrations/add_trading_live.sql in Supabase → SQL Editor en herlaad de pagina." /></Card> : live.loaded ? <AlertsView live={live} /> : <p className="t-meta">Laden…</p>)
-          : tab === 'chart' ? <ChartTab live={live} />
+          : tab === 'chart' ? <ChartTab live={live} riskBase={t.account.kind === 'challenge' ? Number(t.account.start_balance) : Number(t.account.balance)} riskPct={st?.rules.risk_pct ?? 1} window={String(st?.rules.window || '14:30-17:30').split('-')} news={news} />
           : tab === 'journal' ? <Journal trades={t.trades} today={today} onSave={t.updateTrade} />
           : tab === 'outlook' ? <Outlooks outlooks={t.outlooks} today={today} onSave={t.updateOutlook} />
           : tab === 'news' ? <News news={news} today={today} />

@@ -39,6 +39,7 @@ REAL_WATCH = tuple(s for s in WATCH if s != "DXY")
 NEEDED = tuple(dict.fromkeys(REAL_WATCH + DXY_PARTS))  # alle symbolen die we uit MT5 lezen
 FAST_TFS = ("M15", "M30", "H1", "H4")
 SLOW_TFS = ("D", "W", "M")
+TF_MAX = {"W": 500, "M": 200}  # meer laat MT5 decennia aan geschiedenis downloaden
 
 log = logging.getLogger("agent")
 
@@ -49,7 +50,7 @@ def load_config():
         sys.exit("config.json ontbreekt: kopieer config.example.json naar config.json en vul je agent-sleutel in.")
     with open(CONFIG_PATH, encoding="utf-8") as f:
         cfg = json.load(f)
-    if not cfg.get("agent_key") or "PLAK" in cfg["agent_key"]:
+    if (not cfg.get("agent_key") or "PLAK" in cfg["agent_key"]) and "--once" not in sys.argv:
         sys.exit("Vul in config.json je agent-sleutel in (Hypex → Trading → Alerts → Prijs-agent → Sleutel maken).")
     cfg.setdefault("symbols", {})
     for s in NEEDED:
@@ -140,6 +141,7 @@ class Feed:
             mt5.shutdown()
             raise SystemExit("Geweigerd: dit is geen demo-account. De agent draait alleen op een gratis demo.")
         missing = [s for s in NEEDED if not mt5.symbol_select(self.map[s], True)]
+        time.sleep(2)  # net aangezette symbolen krijgen pas na een moment hun eerste prijs
         if missing:
             log.warning("Symbolen niet gevonden bij deze broker: %s (pas 'symbols' in config.json aan)", ", ".join(self.map[s] for s in missing))
         self.server = acc.server
@@ -206,8 +208,11 @@ def row(sym, tf, c):
 def backfill(feed, hx, n):
     rows = []
     for tf in FAST_TFS + SLOW_TFS:
-        for sym, cs in feed.candles(tf, n).items():
+        t0 = time.time()
+        got = feed.candles(tf, min(n, TF_MAX.get(tf, n)))
+        for sym, cs in got.items():
             rows += [row(sym, tf, c) for c in cs]
+        log.info("Geschiedenis %s: %s (%.1f s)", tf, ", ".join(f"{s} {len(c)}" for s, c in got.items()), time.time() - t0)
     log.info("Geschiedenis versturen: %d candles", len(rows))
     for i in range(0, len(rows), 1000):
         hx.tick({"candles": rows[i:i + 1000], "live_candles": False})
@@ -223,6 +228,8 @@ def run(cfg, state, hx):
         backfill(feed, hx, n)
         state["backfilled"] = True
         save_state(state)
+        log.info("Live: prijzen en candles gaan nu elke paar seconden naar Hypex")
+        last_status = time.time()
 
         alerts, done = [], set()
         prev_bids, last_closed = {}, {}
@@ -327,6 +334,9 @@ def run(cfg, state, hx):
                     if len(closed_q) > 2000:
                         del closed_q[:-2000]
 
+            if now - last_status >= 3600:  # één statusregel per uur
+                log.info("Draait: %s", ", ".join(f"{s} {p['b']}" for s, p in prices.items()))
+                last_status = now
             time.sleep(max(0.05, 1.0 - (time.time() - loop_start)))
     finally:
         feed.close()

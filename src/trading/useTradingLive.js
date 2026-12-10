@@ -22,6 +22,7 @@ export function useTradingLive(userId) {
   const [s, setS] = useState({ loaded: false, missing: false, agent: null, prices: {}, alerts: [], events: [] })
   const [now, setNow] = useState(Date.now())
   const chan = useRef(null)
+  const listeners = useRef(new Set()) // grafiek: live prijzen + candles
 
   const load = useCallback(async () => {
     if (!userId) return
@@ -50,7 +51,9 @@ export function useTradingLive(userId) {
       try { await supabase.realtime.setAuth() } catch { /* */ }
       if (!chan.current) return // intussen gestopt
       const c = supabase.channel(`trading-live:${userId}`, { config: { private: true } })
+        .on('broadcast', { event: 'candles' }, ({ payload }) => { listeners.current.forEach(fn => fn({ candles: payload?.candles || [] })) })
         .on('broadcast', { event: 'prices' }, ({ payload }) => {
+          listeners.current.forEach(fn => fn({ prices: payload?.prices || {} }))
           setS(x => ({ ...x, prices: { ...x.prices, ...(payload?.prices || {}) }, agent: x.agent ? { ...x.agent, last_seen: new Date().toISOString() } : x.agent }))
         })
         .subscribe()
@@ -85,10 +88,10 @@ export function useTradingLive(userId) {
   }, [s.agent, userId])
 
   const addAlert = useCallback(async (a) => {
-    const { error } = await supabase.from('trading_alerts').insert({ ...a, user_id: userId })
-    if (error) { window.alert(`Alert opslaan lukte niet: ${error.message}`); return false }
+    const { data, error } = await supabase.from('trading_alerts').insert({ ...a, user_id: userId }).select('*').single()
+    if (error) { window.alert(`Alert opslaan lukte niet: ${error.message}`); return null }
     load()
-    return true
+    return data
   }, [userId, load])
 
   const updateAlert = useCallback(async (id, patch) => {
@@ -109,5 +112,7 @@ export function useTradingLive(userId) {
     else setTimeout(load, 1500)
   }, [userId, load])
 
-  return { ...s, online, reload: load, rotateKey, saveSettings, addAlert, updateAlert, deleteAlert, sendTest }
+  const subscribe = useCallback((fn) => { listeners.current.add(fn); return () => listeners.current.delete(fn) }, [])
+
+  return { ...s, online, subscribe, reload: load, rotateKey, saveSettings, addAlert, updateAlert, deleteAlert, sendTest }
 }

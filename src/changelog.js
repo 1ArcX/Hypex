@@ -6,6 +6,17 @@
 
 export const RELEASES = [
   {
+    id: 97,
+    date: '2026-12-10',
+    title: 'Trading: eigen grafiek met tekentools',
+    items: [
+      { area: 'app', text: 'De tab Grafiek is nu een eigen Hypex-grafiek met live koersen van je MT5-demo, ook DXY (berekend), op M15 tot en met maand, in NL-tijd.' },
+      { area: 'app', text: 'Tekenen: trendlijn, horizontale lijn en ray, parallel kanaal, zone (FVG/OB), long/short met stop/target in pips, RR en lots bij 1%, meten en tekst, in je eigen kleuren. Alles wordt per instrument bewaard en staat op elke timeframe.' },
+      { area: 'app', text: 'Tik een lijn aan voor een alert (kruisen of M15/H1/H4-close). De lijn wordt gestippeld met een 🔔, en verschuif je hem, dan schuift de alert mee.' },
+      { area: 'app', text: 'Je handelsvenster staat als lichte band in de grafiek en rood nieuws als rode streep. De TradingView-grafiek blijft als reserve.' },
+    ],
+  },
+  {
     id: 96,
     date: '2026-12-10',
     title: 'Trading: prijsalerts en meldingen op je telefoon',

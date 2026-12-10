@@ -123,3 +123,46 @@
 .tr-seg button small { font-size: 10px; font-weight: 500; color: var(--c-text-3); }
 .tr-seg button.is-on { background: var(--c-surface-3); color: var(--c-text); }
 .tr-chart-frame { width: 100%; height: min(72vh, 760px); min-height: 420px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: #131722; }
+
+/* Hypex-grafiek (fase 5b) */
+.tr-wrap.is-wide { max-width: 1600px; }
+.hc-switch { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: var(--c-surface-2); border: 1px solid var(--c-border); align-self: flex-start; }
+.hc-switch button { padding: 5px 12px; border: 0; border-radius: var(--r-sm); background: none; color: var(--c-text-3); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.hc-switch button.is-on { background: var(--c-surface-3); color: var(--c-text); }
+.hc { display: flex; flex-direction: column; gap: 8px; }
+.hc-top { display: flex; gap: 8px; flex-wrap: wrap; }
+.hc-syms button small i { font-style: normal; }
+.hc-syms button small i.up { color: var(--c-success); }
+.hc-syms button small i.down { color: var(--c-danger); }
+.hc-body { display: flex; gap: 8px; min-height: 0; }
+.hc-tools { display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: var(--r-md); background: var(--c-surface-2); border: 1px solid var(--c-border); align-self: flex-start; }
+.hc-tools button { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--r-sm); background: none; color: var(--c-text-2); cursor: pointer; flex-shrink: 0; }
+.hc-tools button:hover { color: var(--c-text); background: var(--c-surface-3); }
+.hc-tools button.is-on { color: var(--accent); background: var(--accent-soft, var(--c-surface-3)); }
+.hc-tools .hc-sep { height: 1px; background: var(--c-border); margin: 3px 2px; flex-shrink: 0; }
+.hc-tools .hc-swatch { width: 32px; height: 20px; }
+.hc-tools .hc-swatch::after { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--sw); box-shadow: 0 0 0 1px rgba(255,255,255,.15); }
+.hc-tools .hc-swatch.is-on::after { box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 3.5px var(--sw); }
+.hc-main { position: relative; flex: 1; min-width: 0; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: #111116; overflow: hidden; }
+.hc-chart { width: 100%; height: min(calc(100vh - 250px), 820px); min-height: 380px; }
+.hc-title { position: absolute; top: 8px; right: 84px; z-index: 2; font-size: 12px; pointer-events: none; padding: 3px 8px; border-radius: var(--r-sm); background: rgba(24,24,30,.9); max-width: 60%; }
+.hc-title b { color: var(--c-text); }
+.hc-hint { color: var(--accent); }
+.hc-selbar { position: absolute; bottom: 38px; left: 10px; z-index: 3; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; padding: 4px; border-radius: var(--r-md);
+  background: rgba(24,24,30,.94); border: 1px solid var(--c-border-strong); box-shadow: 0 6px 20px rgba(0,0,0,.35); max-width: calc(100% - 20px); }
+.hc-selbar button { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 9px; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--c-surface-2); color: var(--c-text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.hc-selbar button:hover { border-color: var(--c-border-strong); }
+.hc-selbar button.danger { color: var(--c-danger); }
+.hc-sel-label, .hc-alerton { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--c-text-3); padding: 0 4px; }
+.hc-alerton { color: var(--accent); font-weight: 600; }
+.hc-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 20px; background: rgba(17,17,22,.85); z-index: 2; }
+.hc-empty p { margin: 0; }
+.hc-error { position: absolute; bottom: 8px; left: 10px; z-index: 3; }
+@media (max-width: 767px) {
+  .hc-body { flex-direction: column; }
+  .hc-tools { flex-direction: row; overflow-x: auto; max-width: 100%; align-self: stretch; }
+  .hc-tools .hc-sep { width: 1px; height: auto; margin: 2px 3px; }
+  .hc-tools .hc-swatch { width: 24px; height: 32px; }
+  .hc-chart { height: 62vh; min-height: 320px; }
+  .hc-title { max-width: 90%; }
+}

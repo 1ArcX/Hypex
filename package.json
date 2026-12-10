@@ -13,6 +13,7 @@
     "@netlify/blobs": "^10.7.4",
     "@supabase/supabase-js": "^2.39.0",
     "git": "^0.1.5",
+    "klinecharts": "^10.1.1",
     "lucide-react": "^0.344.0",
     "magister.js": "2.0.0-alpha.13",
     "maplibre-gl": "^5.20.1",
