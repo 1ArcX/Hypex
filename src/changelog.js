@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 100,
+    date: '2026-12-11',
+    title: 'Porsche-meter met je 911 GT3',
+    items: [
+      { area: 'geld', text: 'De Porsche-meter op Geld Home heeft nu een echte foto van een 911 GT3 RS op de achtergrond: eerst vaag, en van voor naar achter steeds feller naarmate je dichter bij je doel komt.' },
+    ],
+  },
+  {
     id: 99,
     date: '2026-12-10',
     title: 'Trading: nieuw overzicht',

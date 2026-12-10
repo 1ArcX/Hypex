@@ -4,6 +4,7 @@ import { GlassCard } from './ui/Glass'
 // @ts-ignore JS-module
 import { supabase } from '../../supabaseClient'
 import { fmt } from '../lib/format'
+import { PorscheArt, PHOTO_CREDIT } from './PorscheSilhouette'
 
 // Porsche-meter (Hypex Motivation): hoe dichtbij de Porsche komt. Alleen echt geld telt (money_streams:
 // trading-payouts, online business, beleggen); challenge-winst is kapitaal van de prop firm en staat er los onder.
@@ -41,7 +42,9 @@ export function PorscheMeter() {
   const pct = Math.min(100, d.total / d.target * 100)
   const next = MILESTONES.find(m => m > d.total) ?? d.target
   return (
-    <GlassCard className="p-4">
+    <GlassCard className="p-4 relative overflow-hidden">
+      <PorscheArt pct={pct} />
+      <div className="relative">
       <div className="flex items-center gap-2">
         <Flag size={15} style={{ color: 'var(--accent)' }} aria-hidden="true" />
         <p className="m-0 text-[13px] font-bold text-white/85 flex-1">Porsche {d.model}</p>
@@ -66,6 +69,8 @@ export function PorscheMeter() {
           Challenge fase {d.challenge.phase}: {d.challenge.profit >= 0 ? '+' : '−'}${Math.abs(d.challenge.profit).toFixed(2)} van ${d.challenge.target.toFixed(0)} → funded halen is de eerste echte stap (payouts tellen mee).
         </p>
       )}
+      <a href={PHOTO_CREDIT.url} target="_blank" rel="noreferrer" className="porsche-credit">{PHOTO_CREDIT.text}</a>
+      </div>
     </GlassCard>
   )
 }
