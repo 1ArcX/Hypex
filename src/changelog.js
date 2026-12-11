@@ -6,6 +6,17 @@
 
 export const RELEASES = [
   {
+    id: 101,
+    date: '2026-12-11',
+    title: 'Grafiek: alerts op de grafiek, ongedaan maken en bewerkmodus',
+    items: [
+      { area: 'trading', text: 'Al je alerts staan nu op de grafiek als gestippelde gele lijn, ook die je in Alerts of via Atlas hebt gezet. Tik er een aan om het soort te wisselen of hem uit te zetten, en versleep hem om het level te verplaatsen.' },
+      { area: 'trading', text: 'Nieuwe 🔔-knop in de tekenbalk: tik op een prijs en kies Kruisen, M15-, H1- of H4-close.' },
+      { area: 'trading', text: 'Knop Ongedaan maken (ook Ctrl+Z) voor tekenen, verslepen, verwijderen, kleur en alerts.' },
+      { area: 'trading', text: 'Op je telefoon staan tekeningen en alerts vast tot je op Bewerken tikt, zodat je niets per ongeluk verschuift.' },
+    ],
+  },
+  {
     id: 100,
     date: '2026-12-11',
     title: 'Porsche-meter met je 911 GT3',

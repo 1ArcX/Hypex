@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { init, dispose } from 'klinecharts'
-import { Bell, BellOff, MousePointer2, Trash2, X } from 'lucide-react'
-import { WATCH, digits, fmtPrice, symbolLabel } from '../useTradingLive'
+import { Bell, BellOff, BellPlus, Check, MousePointer2, Pencil, Trash2, Undo2, X } from 'lucide-react'
+import { WATCH, alertLabel, digits, fmtPrice, symbolLabel } from '../useTradingLive'
 import { COLORS, KIND_BY_OVERLAY, TOOLS, TOOL_BY_KIND, registerHypexOverlays } from './overlays'
 import { chartApi } from './api'
 
@@ -19,6 +19,7 @@ const LINES = new Set(['hxHline', 'hxHray'])
 const SYM_KEY = 'trading_chart_symbol', TF_KEY = 'trading_chart_tf', COLOR_KEY = 'trading_chart_color'
 const read = (k, d) => { try { return localStorage.getItem(k) || d } catch { return d } }
 const write = (k, v) => { try { localStorage.setItem(k, v) } catch { /* */ } }
+const TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`)
 
 const AXIS = { axisLine: { color: 'rgba(255,255,255,0.12)' }, tickLine: { color: 'rgba(255,255,255,0.12)' }, tickText: { color: '#8b8b93' } }
@@ -50,18 +51,42 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
   const unsubRef = useRef(null)
   const drawnFor = useRef(null) // symbool waarvan de tekeningen op de grafiek staan
   const rowsRef = useRef({}) // id → opgeslagen rij
+  const moveFrom = useRef({}) // id → punten vóór het verslepen (voor ongedaan maken)
+  const alertSig = useRef('')
+  const undoRef = useRef([])
+  const [undoN, setUndoN] = useState(0)
   const [sym, setSym] = useState(() => (WATCH.includes(read(SYM_KEY, 'DXY')) ? read(SYM_KEY, 'DXY') : 'DXY'))
   const [tf, setTf] = useState(() => (TFS[read(TF_KEY, 'M15')] ? read(TF_KEY, 'M15') : 'M15'))
   const [color, setColor] = useState(() => read(COLOR_KEY, COLORS[0]))
   const [tool, setTool] = useState(null)
-  const [sel, setSel] = useState(null) // { id, name }
+  const [sel, setSel] = useState(null) // { id, name, alertId? }
+  const [pending, setPending] = useState(null) // nieuwe alert: { id, level }
+  const [edit, setEdit] = useState(!TOUCH) // telefoon: eerst "Bewerken", anders verschuif je zo iets per ongeluk
+  const [tick, setTick] = useState(0) // grafiek/tekeningen geladen → alertlijnen opnieuw zetten
   const [empty, setEmpty] = useState(false)
   const [error, setError] = useState(null)
   const symRef = useRef(sym); symRef.current = sym
   const liveRef = useRef(live); liveRef.current = live
+  const editRef = useRef(edit); editRef.current = edit
   const opts = useRef({}); opts.current = { riskBase, riskPct, win, news, color }
 
   const alertFor = useCallback((drawingId) => liveRef.current.alerts.find(a => a.active && a.drawing_id === drawingId), [])
+  const lastTs = () => chartRef.current?.getDataList().at(-1)?.timestamp ?? Date.now()
+  const round = (v) => Number(Number(v).toFixed(digits(symRef.current)))
+  const dirFor = (level) => { const p = liveRef.current.prices[symRef.current]?.b; return p == null ? 'above' : level > p ? 'above' : 'below' }
+
+  // ── ongedaan maken ─────────────────────────────────────────────────────────
+  const pushUndo = useCallback((fn) => {
+    undoRef.current = [...undoRef.current.slice(-39), fn]
+    setUndoN(undoRef.current.length)
+  }, [])
+  const undo = useCallback(async () => {
+    const fn = undoRef.current.pop()
+    setUndoN(undoRef.current.length)
+    setSel(null)
+    if (fn) { try { await fn() } catch (e) { setError(`Ongedaan maken lukte niet: ${e.message}`) } }
+  }, [])
+  const alertCopy = (a) => ({ symbol: a.symbol, kind: a.kind, level: a.level, direction: a.direction, tf: a.tf, drawing_id: a.drawing_id ?? null, note: a.note ?? null })
 
   // ── tekeningen ─────────────────────────────────────────────────────────────
   const ext = (row, extra = {}) => ({ color: row.color || COLORS[0], symbol: row.symbol, text: row.data?.text, risk: opts.current.riskPct, base: opts.current.riskBase, alert: !!alertFor(row.id), ...extra })
@@ -80,26 +105,50 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
   }, [api])
 
   const handlers = useCallback(() => ({
-    onDrawEnd: ({ overlay }) => { persist(overlay); setTool(null) },
+    onDrawEnd: ({ overlay }) => {
+      setTool(null)
+      if (!KIND_BY_OVERLAY[overlay.name] || TOOL_BY_KIND[KIND_BY_OVERLAY[overlay.name]]?.temp) return
+      persist(overlay)
+      if (!editRef.current) chartRef.current?.overrideOverlay({ id: overlay.id, lock: true })
+      const id = overlay.id
+      pushUndo(async () => {
+        chartRef.current?.removeOverlay({ id })
+        if (rowsRef.current[id]) { delete rowsRef.current[id]; await api.deleteDrawing(id) }
+        const a = alertFor(id)
+        if (a) await liveRef.current.deleteAlert(a.id)
+      })
+    },
+    onPressedMoveStart: ({ overlay }) => { moveFrom.current[overlay.id] = overlay.points.map(p => ({ ...p })) },
     onPressedMoveEnd: ({ overlay }) => {
       persist(overlay)
       // Lijn met alert verschoven → alert verschuift mee
       const a = LINES.has(overlay.name) && alertFor(overlay.id)
-      if (a && overlay.points[0]?.value != null) liveRef.current.updateAlert(a.id, { level: Number(overlay.points[0].value.toFixed(digits(symRef.current))) })
+      if (a && overlay.points[0]?.value != null) liveRef.current.updateAlert(a.id, { level: round(overlay.points[0].value) })
+      const from = moveFrom.current[overlay.id]
+      if (!from) return
+      delete moveFrom.current[overlay.id]
+      const id = overlay.id, oldLevel = a?.level
+      pushUndo(async () => {
+        const c = chartRef.current, o = c?.getOverlays({ id })?.[0]
+        if (!o) return
+        c.overrideOverlay({ id, points: from })
+        persist({ ...o, points: from })
+        if (a) await liveRef.current.updateAlert(a.id, { level: oldLevel })
+      })
     },
-    onSelected: ({ overlay }) => setSel({ id: overlay.id, name: overlay.name }),
+    onSelected: ({ overlay }) => { setSel({ id: overlay.id, name: overlay.name }); setPending(null) },
     onDeselected: () => setSel(null),
     onRightClick: (e) => { e.preventDefault?.(); setSel({ id: e.overlay.id, name: e.overlay.name }) },
-  }), [persist, alertFor])
+  }), [persist, alertFor, pushUndo, api]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const drawRow = useCallback((chart, row, lastTs) => {
+  const drawRow = useCallback((chart, row, ts) => {
     const t = TOOL_BY_KIND[row.kind]
     if (!t) return
-    const points = row.data?.points?.length ? row.data.points : row.data?.price != null ? [{ timestamp: lastTs, value: Number(row.data.price) }] : null
+    const points = row.data?.points?.length ? row.data.points : row.data?.price != null ? [{ timestamp: ts, value: Number(row.data.price) }] : null
     if (!points) return
     rowsRef.current[row.id] = row
     chart.createOverlay({
-      id: row.id, name: t.overlay, groupId: 'drawings', points, extendData: ext(row),
+      id: row.id, name: t.overlay, groupId: 'drawings', points, extendData: ext(row), lock: !editRef.current,
       ...(BUILTIN.has(t.overlay) ? { styles: { line: { color: row.color || COLORS[0] } } } : {}),
       ...handlers(),
     })
@@ -113,8 +162,10 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     try {
       const rows = await api.drawings(s)
       if (symRef.current !== s) return
-      const lastTs = chart.getDataList().at(-1)?.timestamp ?? Date.now()
-      rows.forEach(r => drawRow(chart, r, lastTs))
+      const ts = chart.getDataList().at(-1)?.timestamp ?? Date.now()
+      rows.forEach(r => drawRow(chart, r, ts))
+      alertSig.current = ''
+      setTick(t => t + 1)
     } catch (e) { setError(`Tekeningen laden lukte niet: ${e.message}`) }
   }, [api, drawRow])
 
@@ -168,6 +219,8 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
             setTimeout(() => {
               if (drawnFor.current !== symbol.ticker) loadDrawings(chart)
               drawSession(chart, tfKey)
+              alertSig.current = ''
+              setTick(t => t + 1)
             }, 0)
           }
         } catch (e) { callback([], false); setError(`Candles laden lukte niet: ${e.message}`) }
@@ -216,14 +269,62 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
       const has = !!alertFor(o.id)
       if (!!o.extendData?.alert !== has) c.overrideOverlay({ id: o.id, extendData: { ...o.extendData, alert: has } })
     }
-  }, [live.alerts, alertFor])
+  }, [live.alerts, alertFor, tick])
+
+  // Losse alerts (uit Alerts, van Atlas of hier gezet) als gestippelde amber lijn op de grafiek
+  const alertHandlers = useCallback((a) => ({
+    onSelected: ({ overlay }) => { setSel({ id: overlay.id, name: 'hxAlert', alertId: a.id }); setPending(null) },
+    onDeselected: () => setSel(null),
+    onRightClick: (e) => { e.preventDefault?.(); setSel({ id: e.overlay.id, name: 'hxAlert', alertId: a.id }) },
+    onPressedMoveStart: ({ overlay }) => { moveFrom.current[overlay.id] = overlay.points.map(p => ({ ...p })) },
+    onPressedMoveEnd: ({ overlay }) => {
+      const v = overlay.points[0]?.value
+      if (v == null) return
+      const level = round(v)
+      const patch = { level, ...(a.direction ? { direction: dirFor(level) } : {}) }
+      const before = { level: a.level, direction: a.direction }
+      delete moveFrom.current[overlay.id]
+      liveRef.current.updateAlert(a.id, patch)
+      pushUndo(() => liveRef.current.updateAlert(a.id, before))
+    },
+  }), [pushUndo]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const c = chartRef.current
+    if (!c) return
+    const list = live.alerts.filter(a => a.active && a.symbol === sym && !(a.drawing_id && c.getOverlays({ id: a.drawing_id })?.length))
+    const sig = `${sym}|${list.map(a => `${a.id}:${a.level}:${a.kind}:${a.tf}:${a.direction}`).join(',')}`
+    if (sig === alertSig.current) return
+    alertSig.current = sig
+    c.removeOverlay({ groupId: 'alerts' })
+    const ts = lastTs()
+    for (const a of list) {
+      c.createOverlay({
+        id: `alert:${a.id}`, name: 'hxAlert', groupId: 'alerts', lock: !editRef.current,
+        points: [{ timestamp: ts, value: Number(a.level) }], extendData: { symbol: a.symbol, text: `🔔 ${alertLabel(a).replace(/\s[\d.,-]+$/, '')}` },
+        ...alertHandlers(a),
+      })
+    }
+    setSel(s => (s?.name === 'hxAlert' && !list.some(a => a.id === s.alertId) ? null : s))
+  }, [live.alerts, sym, tick, alertHandlers]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Bewerken aan/uit: tekeningen en alertlijnen vergrendelen tegen per ongeluk verslepen
+  useEffect(() => {
+    const c = chartRef.current
+    if (!c) return
+    for (const g of ['drawings', 'alerts']) for (const o of c.getOverlays({ groupId: g })) if (o.lock === edit) c.overrideOverlay({ id: o.id, lock: !edit })
+    if (!edit) { setTool(null); c.removeOverlay({ groupId: 'temp' }) }
+  }, [edit])
 
   // ── acties ────────────────────────────────────────────────────────────────
+  const cancelTool = () => { setTool(null); setPending(null); chartRef.current?.removeOverlay({ groupId: 'temp' }) }
+
   const startTool = (t) => {
     const c = chartRef.current
     if (!c) return
-    if (tool === t.kind) { setTool(null); return }
+    if (tool === t.kind) { cancelTool(); return }
     c.removeOverlay({ groupId: 'temp' })
+    setPending(null)
     let text
     if (t.kind === 'text') { text = window.prompt('Tekst'); if (!text) return }
     setTool(t.kind)
@@ -235,51 +336,106 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     })
   }
 
-  const selected = () => (sel ? chartRef.current?.getOverlays({ id: sel.id })?.[0] : null)
+  // Alert-tool: tik op een prijs → kies het soort alert
+  const startAlertPick = () => {
+    const c = chartRef.current
+    if (!c) return
+    if (tool === 'alert') { cancelTool(); return }
+    c.removeOverlay({ groupId: 'temp' })
+    setSel(null); setPending(null); setTool('alert')
+    c.createOverlay({
+      id: uuid(), name: 'hxAlert', groupId: 'temp', extendData: { symbol: sym, text: '🔔 Nieuwe alert' },
+      onDrawEnd: ({ overlay }) => { setTool(null); setPending({ id: overlay.id, level: round(overlay.points[0].value) }) },
+    })
+  }
+  const confirmAlert = async (kind, tfKey) => {
+    if (!pending) return
+    const level = pending.level
+    chartRef.current?.removeOverlay({ groupId: 'temp' })
+    setPending(null)
+    const a = await live.addAlert({ symbol: sym, kind, level, direction: kind === 'cross' ? null : dirFor(level), tf: kind === 'close_beyond' ? tfKey : null, note: 'van de grafiek' })
+    if (a) pushUndo(() => liveRef.current.deleteAlert(a.id))
+  }
 
-  const removeSelected = useCallback(() => {
-    const c = chartRef.current, o = sel && c?.getOverlays({ id: sel.id })?.[0]
+  const selected = () => (sel ? chartRef.current?.getOverlays({ id: sel.id })?.[0] : null)
+  const selAlertRow = sel?.alertId ? live.alerts.find(a => a.id === sel.alertId) : sel ? alertFor(sel.id) : null
+
+  const removeAlert = async (a) => {
+    if (!a) return
+    const copy = alertCopy(a)
+    await live.deleteAlert(a.id)
+    pushUndo(async () => { await liveRef.current.addAlert(copy) })
+  }
+
+  const removeSelected = useCallback(async () => {
+    const c = chartRef.current
+    if (!sel || !c) return
+    if (sel.name === 'hxAlert') { const a = liveRef.current.alerts.find(x => x.id === sel.alertId); setSel(null); await removeAlert(a); return }
+    const o = c.getOverlays({ id: sel.id })?.[0]
     if (!o) return
     const a = alertFor(o.id)
+    const row = rowsRef.current[o.id] ? { ...rowsRef.current[o.id] } : null
     c.removeOverlay({ id: o.id })
-    if (rowsRef.current[o.id]) { api.deleteDrawing(o.id); delete rowsRef.current[o.id] }
+    if (row) { api.deleteDrawing(o.id); delete rowsRef.current[o.id] }
     if (a) liveRef.current.deleteAlert(a.id)
     setSel(null)
-  }, [sel, api, alertFor])
+    if (row) {
+      const copy = a ? alertCopy(a) : null
+      pushUndo(async () => {
+        await api.saveDrawing(row)
+        if (chartRef.current && symRef.current === row.symbol) drawRow(chartRef.current, row, lastTs())
+        if (copy) await liveRef.current.addAlert(copy)
+      })
+    }
+  }, [sel, api, alertFor, drawRow, pushUndo]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const applyColor = (o, col) => {
+    chartRef.current.overrideOverlay({ id: o.id, extendData: { ...o.extendData, color: col }, ...(BUILTIN.has(o.name) ? { styles: { line: { color: col } } } : {}) })
+    persist({ ...o, extendData: { ...o.extendData, color: col } })
+  }
   const recolor = (col) => {
     setColor(col); write(COLOR_KEY, col)
     const o = selected()
-    if (!o) return
-    chartRef.current.overrideOverlay({ id: o.id, extendData: { ...o.extendData, color: col }, ...(BUILTIN.has(o.name) ? { styles: { line: { color: col } } } : {}) })
-    persist({ ...o, extendData: { ...o.extendData, color: col } })
+    if (!o || sel?.name === 'hxAlert') return
+    const old = o.extendData?.color || COLORS[0]
+    if (old === col) return
+    applyColor(o, col)
+    const id = o.id
+    pushUndo(() => { const x = chartRef.current?.getOverlays({ id })?.[0]; if (x) applyColor(x, old) })
   }
 
   const makeAlert = async (kind, tfKey) => {
     const o = selected()
     if (!o) return
-    const level = Number(o.points[0].value.toFixed(digits(sym)))
-    const price = live.prices[sym]?.b
-    const direction = price == null ? (kind === 'cross' ? null : 'above') : level > price ? 'above' : 'below'
+    const level = round(o.points[0].value)
     const old = alertFor(o.id)
     if (old) await live.deleteAlert(old.id)
-    const a = await live.addAlert({ symbol: sym, kind, level, direction: kind === 'cross' ? null : direction, tf: kind === 'close_beyond' ? tfKey : null, drawing_id: o.id, note: 'van de grafiek' })
+    const a = await live.addAlert({ symbol: sym, kind, level, direction: kind === 'cross' ? null : dirFor(level), tf: kind === 'close_beyond' ? tfKey : null, drawing_id: o.id, note: 'van de grafiek' })
     if (a) persist(o, { alert_id: a.id })
+    const oldCopy = old ? alertCopy(old) : null
+    if (a) pushUndo(async () => { await liveRef.current.deleteAlert(a.id); if (oldCopy) await liveRef.current.addAlert(oldCopy) })
   }
-  const dropAlert = async () => { const o = selected(), a = o && alertFor(o.id); if (a) await live.deleteAlert(a.id) }
+  // Losse alert van soort wisselen
+  const changeAlert = async (a, kind, tfKey) => {
+    const before = { kind: a.kind, tf: a.tf, direction: a.direction }
+    await live.updateAlert(a.id, { kind, tf: kind === 'close_beyond' ? tfKey : null, direction: kind === 'cross' ? null : dirFor(Number(a.level)) })
+    pushUndo(() => liveRef.current.updateAlert(a.id, before))
+  }
 
-  // Toetsen: Delete = weg, Esc = stoppen met tekenen
+  // Toetsen: Delete = weg, Esc = stoppen met tekenen, Ctrl+Z = ongedaan maken
   useEffect(() => {
     const on = (e) => {
       if (/input|textarea|select/i.test(e.target?.tagName) || e.target?.isContentEditable) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSelected() }
-      if (e.key === 'Escape') { setTool(null); chartRef.current?.removeOverlay({ groupId: 'temp' }) }
+      if (e.key === 'Escape') cancelTool()
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [sel, removeSelected])
+  }, [sel, removeSelected, undo]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selAlert = sel && alertFor(sel.id)
+  const showTools = !TOUCH || edit
+  const isAlertSel = sel?.name === 'hxAlert'
   return (
     <div className="hc">
       <div className="hc-top">
@@ -288,7 +444,7 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
             const p = live.prices[s]
             const ch = p?.o ? ((p.b - p.o) / p.o) * 100 : null
             return (
-              <button key={s} type="button" role="tab" aria-selected={sym === s} className={sym === s ? 'is-on' : ''} onClick={() => { setSym(s); write(SYM_KEY, s); setSel(null) }}>
+              <button key={s} type="button" role="tab" aria-selected={sym === s} className={sym === s ? 'is-on' : ''} onClick={() => { setSym(s); write(SYM_KEY, s); setSel(null); setPending(null) }}>
                 {s}
                 {p?.b != null && <small className="tnum">{fmtPrice(s, p.b)}{ch != null && <i className={ch > 0 ? 'up' : ch < 0 ? 'down' : ''}> {ch > 0 ? '+' : ''}{ch.toFixed(2)}%</i>}</small>}
               </button>
@@ -298,25 +454,56 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
         <div className="tr-seg" role="tablist" aria-label="Timeframe">
           {Object.keys(TFS).map(k => <button key={k} type="button" role="tab" aria-selected={tf === k} className={tf === k ? 'is-on' : ''} onClick={() => { setTf(k); write(TF_KEY, k) }}>{k}</button>)}
         </div>
+        <div className="hc-actions">
+          <button type="button" className="hc-act" onClick={undo} disabled={!undoN} title="Ongedaan maken (Ctrl+Z)"><Undo2 size={14} /> Ongedaan maken</button>
+          {TOUCH && (
+            <button type="button" className={`hc-act${edit ? ' is-on' : ''}`} onClick={() => setEdit(e => !e)} aria-pressed={edit}>
+              {edit ? <><Check size={14} /> Klaar</> : <><Pencil size={14} /> Bewerken</>}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="hc-body">
-        <div className="hc-tools" role="toolbar" aria-label="Tekentools">
-          <button type="button" className={!tool ? 'is-on' : ''} onClick={() => { setTool(null); chartRef.current?.removeOverlay({ groupId: 'temp' }) }} title="Aanwijzen (Esc)" aria-label="Aanwijzen"><MousePointer2 size={16} /></button>
-          {TOOLS.map(t => (
-            <button key={t.kind} type="button" className={tool === t.kind ? 'is-on' : ''} onClick={() => startTool(t)} title={t.label} aria-label={t.label}><ToolIcon kind={t.kind} /></button>
-          ))}
-          <span className="hc-sep" />
-          {COLORS.map(c => <button key={c} type="button" className={`hc-swatch${color === c ? ' is-on' : ''}`} style={{ '--sw': c }} onClick={() => recolor(c)} aria-label={`Kleur ${c}`} />)}
-        </div>
+        {showTools && (
+          <div className="hc-tools" role="toolbar" aria-label="Tekentools">
+            <button type="button" className={!tool ? 'is-on' : ''} onClick={cancelTool} title="Aanwijzen (Esc)" aria-label="Aanwijzen"><MousePointer2 size={16} /></button>
+            {TOOLS.map(t => (
+              <button key={t.kind} type="button" className={tool === t.kind ? 'is-on' : ''} onClick={() => startTool(t)} title={t.label} aria-label={t.label}><ToolIcon kind={t.kind} /></button>
+            ))}
+            <button type="button" className={`hc-bell${tool === 'alert' ? ' is-on' : ''}`} onClick={startAlertPick} title="Alert op een prijs" aria-label="Alert op een prijs"><BellPlus size={16} /></button>
+            <span className="hc-sep" />
+            {COLORS.map(c => <button key={c} type="button" className={`hc-swatch${color === c ? ' is-on' : ''}`} style={{ '--sw': c }} onClick={() => recolor(c)} aria-label={`Kleur ${c}`} />)}
+          </div>
+        )}
         <div className="hc-main">
-          {tool && <div className="hc-title"><span className="hc-hint">{tool === 'position' ? 'Klik instap, dan stop, dan target' : tool === 'measure' ? 'Klik begin en eind' : 'Klik op de grafiek om te tekenen'} · Esc = stoppen</span></div>}
-          {sel && (
-            <div className="hc-selbar" role="toolbar" aria-label="Geselecteerde tekening">
-              {LINES.has(sel.name) && (selAlert ? (
+          {tool && <div className="hc-title"><span className="hc-hint">{tool === 'alert' ? 'Tik op de prijs voor je alert' : tool === 'position' ? 'Klik instap, dan stop, dan target' : tool === 'measure' ? 'Klik begin en eind' : 'Klik op de grafiek om te tekenen'} · Esc = stoppen</span></div>}
+          {pending && (
+            <div className="hc-selbar" role="toolbar" aria-label="Nieuwe alert">
+              <span className="hc-sel-label"><BellPlus size={13} /> Alert op {fmtPrice(sym, pending.level)}:</span>
+              <button type="button" onClick={() => confirmAlert('cross')}>Kruisen</button>
+              <button type="button" onClick={() => confirmAlert('close_beyond', 'M15')}>M15-close</button>
+              <button type="button" onClick={() => confirmAlert('close_beyond', 'H1')}>H1-close</button>
+              <button type="button" onClick={() => confirmAlert('close_beyond', 'H4')}>H4-close</button>
+              <button type="button" onClick={cancelTool} aria-label="Annuleren"><X size={13} /></button>
+            </div>
+          )}
+          {sel && !pending && (
+            <div className="hc-selbar" role="toolbar" aria-label={isAlertSel ? 'Geselecteerde alert' : 'Geselecteerde tekening'}>
+              {isAlertSel && selAlertRow && (
                 <>
-                  <span className="hc-alerton"><Bell size={13} /> {selAlert.kind === 'close_beyond' ? `${selAlert.tf}-close` : 'Kruisen'}</span>
-                  <button type="button" onClick={dropAlert}><BellOff size={13} /> Alert uit</button>
+                  <span className="hc-alerton"><Bell size={13} /> {alertLabel(selAlertRow)}</span>
+                  {[['cross'], ['close_beyond', 'M15'], ['close_beyond', 'H1'], ['close_beyond', 'H4']].map(([k, t]) => {
+                    const on = selAlertRow.kind === k && (k === 'cross' || selAlertRow.tf === t)
+                    return on ? null : <button key={k + (t || '')} type="button" onClick={() => changeAlert(selAlertRow, k, t)}>{t ? `${t}-close` : 'Kruisen'}</button>
+                  })}
+                  <button type="button" className="danger" onClick={removeSelected}><BellOff size={13} /> Alert uit</button>
+                </>
+              )}
+              {!isAlertSel && LINES.has(sel.name) && (selAlertRow ? (
+                <>
+                  <span className="hc-alerton"><Bell size={13} /> {selAlertRow.kind === 'close_beyond' ? `${selAlertRow.tf}-close` : 'Kruisen'}</span>
+                  <button type="button" onClick={() => removeAlert(selAlertRow)}><BellOff size={13} /> Alert uit</button>
                 </>
               ) : (
                 <>
@@ -327,7 +514,7 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
                   <button type="button" onClick={() => makeAlert('close_beyond', 'H4')}>H4-close</button>
                 </>
               ))}
-              <button type="button" className="danger" onClick={removeSelected}><Trash2 size={13} /> Verwijderen</button>
+              {!isAlertSel && <button type="button" className="danger" onClick={removeSelected}><Trash2 size={13} /> Verwijderen</button>}
               <button type="button" onClick={() => setSel(null)} aria-label="Sluiten"><X size={13} /></button>
             </div>
           )}
@@ -344,7 +531,8 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
       </div>
       <p className="t-meta" style={{ margin: 0 }}>
         {sym === 'DXY' ? 'DXY berekend uit de zes paren (MT5-demo); kan een paar punten afwijken van TVC:DXY. ' : ''}
-        Tik een lijn aan voor een alert, kleur of verwijderen. Lichte band = je venster {win[0]}–{win[1]}, rode streep = rood nieuws. Tijden in NL-tijd.
+        {TOUCH && !edit ? 'Tik op Bewerken om te tekenen of lijnen te verslepen. ' : ''}
+        Tik een lijn aan voor een alert, kleur of verwijderen; 🔔-knop = alert op een prijs, gestippeld amber = alert. Lichte band = je venster {win[0]}–{win[1]}, rode streep = rood nieuws. Tijden in NL-tijd.
       </p>
     </div>
   )

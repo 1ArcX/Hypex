@@ -57,6 +57,19 @@ export function registerHypexOverlays() {
     },
   })
 
+  // Alert-level (los van een tekening): gestippelde amber lijn met 🔔 + soort links en de prijs rechts
+  registerOverlay({
+    name: 'hxAlert', totalStep: 2, needDefaultPointFigure: true, needDefaultXAxisFigure: false, needDefaultYAxisFigure: true,
+    createPointFigures: ({ coordinates, bounding, overlay }) => {
+      const y = coordinates[0].y, s = overlay.extendData?.symbol, c = '#fbbf24'
+      return [
+        { type: 'line', attrs: { coordinates: [{ x: 0, y }, { x: bounding.width, y }] }, styles: { color: c, size: 1, style: 'dashed', dashedValue: [6, 4] } },
+        label(8, y - 9, overlay.extendData?.text || '🔔 Alert', c, 'left'),
+        label(bounding.width - 4, y - 9, price(s, overlay.points[0].value), c),
+      ]
+    },
+  })
+
   // Zone (FVG / order block): rechthoek tussen twee punten
   registerOverlay({
     name: 'hxZone', totalStep: 3, needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true,
