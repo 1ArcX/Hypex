@@ -19,8 +19,36 @@ function versionPlugin() {
   }
 }
 
+// Alleen lokaal (npm run dev): feedback van de trading-coach op de grafiek → scratch/coach-feedback.jsonl
+function coachFeedbackPlugin() {
+  const file = resolve(__dir, 'scratch/coach-feedback.jsonl')
+  const readAll = () => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) } catch { return [] } }
+  return {
+    name: 'coach-feedback',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__coach/feedback', (req, res) => {
+        res.setHeader('Content-Type', 'application/json')
+        if (req.method === 'GET') { res.end(JSON.stringify(readAll())); return }
+        if (req.method !== 'POST') { res.statusCode = 405; res.end('{}'); return }
+        let body = ''
+        req.on('data', c => { body += c; if (body.length > 200000) req.destroy() })
+        req.on('end', () => {
+          try {
+            const item = JSON.parse(body)
+            const row = { id: Date.now().toString(36), at: new Date().toISOString(), status: 'nieuw', ...item }
+            fs.mkdirSync(dirname(file), { recursive: true })
+            fs.appendFileSync(file, JSON.stringify(row) + '\n')
+            res.end(JSON.stringify(row))
+          } catch (e) { res.statusCode = 400; res.end(JSON.stringify({ error: e.message })) }
+        })
+      })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), versionPlugin()],
+  plugins: [react(), versionPlugin(), coachFeedbackPlugin()],
   define: {
     __BUILD_TIME__: buildTime,
   },

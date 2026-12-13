@@ -6,6 +6,7 @@ import { digits } from '../useTradingLive'
 
 export const COLORS = ['#a78bfa', '#22d3ee', '#3b82f6', '#f43f5e', '#f472b6', '#facc15', '#e5e7eb']
 const FONT = 11
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 const colorOf = (o) => o.extendData?.color || COLORS[0]
 const alpha = (hex, a) => `${hex}${Math.round(a * 255).toString(16).padStart(2, '0')}`
 
@@ -147,6 +148,107 @@ export function registerHypexOverlays() {
       { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: coordinates[0].x, y: 0 }, { x: coordinates[0].x, y: bounding.height }] }, styles: { color: 'rgba(244,63,94,0.7)', size: 1, style: 'dashed' } },
       label(coordinates[0].x + 4, 12 + (overlay.extendData?.row || 0) * 22, overlay.extendData?.text || 'Nieuws', '#f43f5e', 'left'),
     ],
+  })
+}
+
+/** SMC-markeringen (berekend, niet klikbaar, niet opgeslagen). */
+let smcDone = false
+export function registerSmcOverlays() {
+  if (smcDone) return
+  smcDone = true
+  const small = (x, y, text, color, align = 'left', baseline = 'middle') => ({ type: 'text', ignoreEvent: true, attrs: { x, y, text, align, baseline },
+    styles: { color, size: 10, weight: 600, family: SANS, backgroundColor: 'transparent', paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } })
+
+  // ── Stijl van de SMC-indicator: lijnen met tekst in het midden, vlakke boxen, losse labels ──
+  // luxLine: punten [van, tot]; extendData { color, style solid|dashed|dotted, text, above, extend, size }
+  registerOverlay({
+    name: 'luxLine', totalStep: 3, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+    createPointFigures: ({ coordinates, bounding, overlay }) => {
+      if (!coordinates.length) return []
+      const e = overlay.extendData || {}, c = e.color || '#089981'
+      const a = coordinates[0], bx = e.extend || coordinates.length < 2 ? bounding.width : coordinates[1].x, by = coordinates[1]?.y ?? a.y
+      const dash = e.style === 'dashed' ? [5, 4] : e.style === 'dotted' ? [1, 3] : undefined
+      const out = [{ type: 'line', ignoreEvent: true, attrs: { coordinates: [a, { x: bx, y: by }] }, styles: { color: c, size: e.size || 1, style: dash ? 'dashed' : 'solid', ...(dash ? { dashedValue: dash } : {}) } }]
+      if (e.text) {
+        const x = e.textAt === 'right' ? Math.min(bx, bounding.width) - 4 : (a.x + Math.min(bx, bounding.width)) / 2
+        out.push({ type: 'text', ignoreEvent: true, attrs: { x, y: (a.y + by) / 2 + (e.above === false ? 3 : -3), text: e.text, align: e.textAt === 'right' ? 'right' : 'center', baseline: e.above === false ? 'top' : 'bottom' },
+          styles: { color: c, size: e.fontSize || 10, family: SANS, weight: e.bold ? 600 : 400, backgroundColor: 'transparent', paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } })
+      }
+      return out
+    },
+  })
+  // luxBox: punten [linksboven, rechtsonder]; extendData { color, alpha, border, extend, mid, text, textAlign }
+  registerOverlay({
+    name: 'luxBox', totalStep: 3, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+    createPointFigures: ({ coordinates, bounding, overlay }) => {
+      if (coordinates.length < 2) return []
+      const e = overlay.extendData || {}, c = e.color || '#3179f5'
+      const x1 = coordinates[0].x, x2 = e.extend ? bounding.width : Math.max(coordinates[1].x, x1 + 2)
+      const y1 = Math.min(coordinates[0].y, coordinates[1].y), y2 = Math.max(coordinates[0].y, coordinates[1].y)
+      const out = [{ type: 'rect', ignoreEvent: true, attrs: { x: x1, y: y1, width: x2 - x1, height: Math.max(1, y2 - y1) },
+        styles: { style: e.border ? 'stroke_fill' : 'fill', color: alpha(c, e.alpha ?? 0.2), borderColor: alpha(c, e.border || 0), borderSize: 1 } }]
+      if (e.mid) out.push({ type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: x1, y: (y1 + y2) / 2 }, { x: x2, y: (y1 + y2) / 2 }] }, styles: { color: alpha(c, (e.alpha ?? 0.2) + 0.15), size: 1 } })
+      if (e.text) {
+        const align = e.textAlign || 'center'
+        out.push({ type: 'text', ignoreEvent: true, attrs: { x: align === 'right' ? Math.min(x2, bounding.width) - 4 : align === 'left' ? x1 + 4 : (x1 + Math.min(x2, bounding.width)) / 2, y: (y1 + y2) / 2, text: e.text, align, baseline: 'middle' },
+          styles: { color: e.textColor || c, size: 10, family: SANS, backgroundColor: 'transparent', paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } })
+      }
+      return out
+    },
+  })
+  // luxLabel: tekst boven (above) of onder een candle
+  registerOverlay({
+    name: 'luxLabel', totalStep: 2, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+    createPointFigures: ({ coordinates, overlay }) => {
+      const e = overlay.extendData || {}, { x, y } = coordinates[0]
+      return [{ type: 'text', ignoreEvent: true, attrs: { x, y: y + (e.above ? -4 : 4), text: e.text || '', align: 'center', baseline: e.above ? 'bottom' : 'top' },
+        styles: { color: e.color || '#089981', size: 10, family: SANS, weight: 600, backgroundColor: 'transparent', paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }]
+    },
+  })
+
+  // Zone (FVG / order block): tot `end` of door naar rechts; `filled` 0–1 = deel al gevuld (lichter)
+  registerOverlay({
+    name: 'smcZone', totalStep: 3, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+    createPointFigures: ({ coordinates, bounding, overlay }) => {
+      if (coordinates.length < 2) return []
+      const e = overlay.extendData || {}, c = e.color || '#22d3ee'
+      const x1 = coordinates[0].x, x2 = e.extend ? bounding.width : coordinates[1].x
+      const y1 = Math.min(coordinates[0].y, coordinates[1].y), y2 = Math.max(coordinates[0].y, coordinates[1].y)
+      const out = [{ type: 'rect', ignoreEvent: true, attrs: { x: x1, y: y1, width: Math.max(2, x2 - x1), height: Math.max(1, y2 - y1) },
+        styles: { style: 'stroke_fill', color: alpha(c, e.faded ? 0.07 : 0.16), borderColor: alpha(c, e.faded ? 0.25 : 0.5), borderSize: 1, borderStyle: e.dashed ? 'dashed' : 'solid' } }]
+      if (e.text) out.push(small(Math.max(x1, Math.min(x2, bounding.width) - 4), (y1 + y2) / 2, e.text, alpha(c, 0.9), 'right'))
+      return out
+    },
+  })
+
+  // Liquiditeitslevel (EQH/EQL, PDH/PDL, swing): stippellijn met label links; `extend` = door naar rechts
+  registerOverlay({
+    name: 'smcLevel', totalStep: 3, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+    createPointFigures: ({ coordinates, bounding, overlay }) => {
+      const e = overlay.extendData || {}, c = e.color || '#a1a1aa'
+      const y = coordinates[0].y, x1 = coordinates[0].x, x2 = e.extend || coordinates.length < 2 ? bounding.width : coordinates[1].x
+      return [
+        { type: 'line', ignoreEvent: true, attrs: { coordinates: [{ x: x1, y }, { x: x2, y }] }, styles: { color: alpha(c, e.taken ? 0.35 : 0.8), size: 1, style: 'dashed', dashedValue: e.taken ? [2, 3] : [4, 3] } },
+        small(e.extend ? Math.min(bounding.width - 4, Math.max(x1 + 4, bounding.width - 60)) : x2 + 3, y - 7, e.text || '', alpha(c, e.taken ? 0.5 : 0.95), e.extend ? 'right' : 'left'),
+      ]
+    },
+  })
+
+  // Markering bij een candle: tekst boven (side 'high') of onder ('low') de candle; `badge` = gevuld rondje met cijfer
+  registerOverlay({
+    name: 'smcMark', totalStep: 2, needDefaultPointFigure: false, needDefaultXAxisFigure: false, needDefaultYAxisFigure: false,
+    createPointFigures: ({ coordinates, overlay }) => {
+      const e = overlay.extendData || {}, c = e.color || '#facc15'
+      const { x } = coordinates[0], up = e.side !== 'low', y = coordinates[0].y + (up ? -10 : 10) + (up ? -1 : 1) * (e.row || 0) * 16
+      if (e.badge) {
+        return [
+          { type: 'circle', ignoreEvent: true, attrs: { x, y, r: 7 }, styles: { style: 'fill', color: c } },
+          { type: 'text', ignoreEvent: true, attrs: { x, y, text: String(e.badge), align: 'center', baseline: 'middle' }, styles: { color: '#0b0b0f', size: 10, weight: 700, family: SANS, backgroundColor: 'transparent' } },
+          ...(e.text ? [small(x + 10, y, e.text, c)] : []),
+        ]
+      }
+      return [small(x, y, e.text || '', c, 'center', up ? 'bottom' : 'top')]
+    },
   })
 }
 

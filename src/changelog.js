@@ -6,6 +6,26 @@
 
 export const RELEASES = [
   {
+    id: 106,
+    date: '2026-12-13',
+    title: 'Trading: nieuws op zondag',
+    items: [
+      { area: 'app', text: 'Op zondag bleef de Nieuws-tab leeg of oud: de nieuwskalender heeft dan al de komende week. Op zondag zie je nu het nieuws van de week die eraan komt.' },
+    ],
+  },
+  {
+    id: 105,
+    date: '2026-12-13',
+    title: 'Grafiek: Smart Money Concepts-indicator',
+    items: [
+      { area: 'app', text: "Nieuwe knop SMC in de Hypex-grafiek, opgebouwd zoals de bekende Smart Money Concepts-indicator: interne structuur (gestippeld) en swing-structuur met BOS en CHoCH, Strong/Weak High en Low, interne en swing order blocks, EQH/EQL, fair value gaps, vorige dag/week/maand high-low en Premium/Equilibrium/Discount." },
+      { area: 'app', text: 'Instellingen zoals in de indicator: modus Historisch of Nu, kleur of monochroom, per onderdeel aan/uit, BOS/CHoCH-filter en het aantal order blocks. Je keuze wordt onthouden.' },
+      { area: 'app', text: 'Extra in Hypex: je model als paarse cijfers (1 sweep, 2 close terug, 3 displacement, 4 MSS, 5 FVG) en sweeps als ✕. Alleen markeringen, geen signalen of advies.' },
+      { area: 'app', text: 'Het model volgt de cursus: je eigen lijnen en alerts tellen als liquiditeit, net als Asia/London-sessie, maandag high/low, vorige dag/week en gelijke toppen/bodems. Een sweep telt alleen als dezelfde candle terug sluit (bij rood nieuws mag het binnen 2 candles), en de volgorde close terug → displacement → MSS → FVG wordt afgedwongen.' },
+      { area: 'app', text: "Eén keten per beweging met het belangrijkste level als label. Buiten je venster (09:00–12:00 en 14:00–17:30) of zonder FVG wordt hij grijs; op EURUSD/GBPUSD staat 'DXY ✓' als DXY op hetzelfde moment de andere kant op breekt. Knop 'Standaard (cursus)' zet de instellingen terug." },
+    ],
+  },
+  {
     id: 104,
     date: '2026-12-13',
     title: 'Grafiek: geen nep-candles meer in het weekend',

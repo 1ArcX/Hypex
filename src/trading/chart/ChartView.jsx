@@ -1,8 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { init, dispose } from 'klinecharts'
-import { Bell, BellOff, BellPlus, Check, MousePointer2, Pencil, Trash2, Undo2, X } from 'lucide-react'
+import { Bell, BellOff, BellPlus, Check, Layers, MousePointer2, Pencil, Trash2, Undo2, X } from 'lucide-react'
 import { WATCH, alertLabel, digits, fmtPrice, symbolLabel } from '../useTradingLive'
-import { COLORS, KIND_BY_OVERLAY, TOOLS, TOOL_BY_KIND, registerHypexOverlays } from './overlays'
+import { COLORS, KIND_BY_OVERLAY, TOOLS, TOOL_BY_KIND, registerHypexOverlays, registerSmcOverlays } from './overlays'
+import { SMC_DEFAULT } from './lux'
+import SmcSettings from './SmcSettings'
+import { drawSmc, summarizeSmc } from './smcDraw'
+
+// Alleen lokaal: feedbackpaneel voor de trading-coach (valt weg uit de productie-build)
+const CoachPanel = import.meta.env.DEV ? React.lazy(() => import('./CoachPanel')) : null
 import { chartApi } from './api'
 
 // Hypex-grafiek (fase 5b): candles van de prijs-agent (MT5-demo, DXY berekend), live bijgewerkt via Realtime,
@@ -16,6 +22,8 @@ const tfOf = (p) => Object.keys(TFS).find(k => TFS[k].type === p.type && TFS[k].
 const INTRADAY = ['M15', 'M30', 'H1']
 const BUILTIN = new Set(['segment', 'parallelStraightLine'])
 const LINES = new Set(['hxHline', 'hxHray'])
+const SMC_KEY = 'trading_chart_smc_v2'
+const readSmc = () => { try { return { ...SMC_DEFAULT, ...JSON.parse(localStorage.getItem(SMC_KEY) || '{}') } } catch { return { ...SMC_DEFAULT } } }
 const SYM_KEY = 'trading_chart_symbol', TF_KEY = 'trading_chart_tf', COLOR_KEY = 'trading_chart_color'
 const read = (k, d) => { try { return localStorage.getItem(k) || d } catch { return d } }
 const write = (k, v) => { try { localStorage.setItem(k, v) } catch { /* */ } }
@@ -65,6 +73,13 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
   const [tick, setTick] = useState(0) // grafiek/tekeningen geladen → alertlijnen opnieuw zetten
   const [empty, setEmpty] = useState(false)
   const [error, setError] = useState(null)
+  const [smc, setSmc] = useState(readSmc)
+  const [smcOpen, setSmcOpen] = useState(false)
+  const smcRef = useRef(smc); smcRef.current = smc
+  const smcSig = useRef('')
+  const smcTimer = useRef(null)
+  const smcRes = useRef(null)
+  const [pinned, setPinned] = useState(null)
   const symRef = useRef(sym); symRef.current = sym
   const liveRef = useRef(live); liveRef.current = live
   const editRef = useRef(edit); editRef.current = edit
@@ -201,9 +216,48 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     }
   }, [])
 
+  // Context voor het model: eigen lijnen + alerts als levels, rood nieuws, H1 voor M15/M30, DXY voor de spiegel
+  const smcExtra = useRef({ key: '', htf: null, dxy: null })
+  const levelsOf = (rows, alerts, symbol) => {
+    const out = []
+    for (const r of rows) {
+      if (r.symbol !== symbol || !['hline', 'hray'].includes(r.kind)) continue
+      const p = Number(r.data?.points?.[0]?.value ?? r.data?.price)
+      if (p > 0) out.push({ price: p, label: 'eigen lijn' })
+    }
+    for (const a of alerts || []) if (a.active && a.symbol === symbol && Number(a.level) > 0 && !out.some(l => Math.abs(l.price - Number(a.level)) < 1e-9)) out.push({ price: Number(a.level), label: 'alert' })
+    return out
+  }
+  const smcCtx = () => {
+    const x = smcExtra.current
+    return {
+      userLevels: levelsOf(Object.values(rowsRef.current), liveRef.current?.alerts, symRef.current),
+      news: (opts.current.news || []).filter(n => n.red).map(n => n.at),
+      htfBars: x.htf,
+      dxy: x.dxy,
+    }
+  }
+
+  // SMC-markeringen opnieuw berekenen als er een candle bij komt (niet bij elke tick)
+  const redrawSmc = useCallback((force) => {
+    const c = chartRef.current
+    if (!c) return
+    const data = c.getDataList()
+    const ctx = smcCtx()
+    const sig = `${data.length}|${data[0]?.timestamp}|${data.at(-1)?.timestamp}|${JSON.stringify(smcRef.current)}|${ctx.userLevels.map(l => l.price).join()}|${!!ctx.htfBars}|${!!ctx.dxy}`
+    if (!force && sig === smcSig.current) return
+    smcSig.current = sig
+    try { smcRes.current = drawSmc(c, smcRef.current, tfOf(c.getPeriod() || {}), ctx) } catch (e) { console.warn('SMC', e) }
+  }, [])
+  const scheduleSmc = useCallback(() => {
+    clearTimeout(smcTimer.current)
+    smcTimer.current = setTimeout(() => redrawSmc(false), 400)
+  }, [redrawSmc])
+
   // ── grafiek opzetten ───────────────────────────────────────────────────────
   useEffect(() => {
     registerHypexOverlays()
+    registerSmcOverlays()
     const chart = init(box.current, { timezone: 'Europe/Amsterdam', styles: STYLES })
     chartRef.current = chart
     chart.setDataLoader({
@@ -213,12 +267,14 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
         try {
           const { bars, more } = await api.candles(symbol.ticker, tfKey, type === 'forward' ? timestamp : null)
           callback(bars, { forward: more, backward: false })
+          if (type !== 'init') scheduleSmc()
           if (type === 'init') {
             setEmpty(!bars.length)
             setError(null)
             setTimeout(() => {
               if (drawnFor.current !== symbol.ticker) loadDrawings(chart)
               drawSession(chart, tfKey)
+              redrawSmc(true)
               alertSig.current = ''
               setTick(t => t + 1)
             }, 0)
@@ -232,6 +288,7 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
           if (candles) {
             candles.filter(c => c.s === symbol.ticker && c.tf === tfKey).sort((a, b) => a.t - b.t)
               .forEach(c => callback({ timestamp: c.t * 1000, open: c.o, high: c.h, low: c.l, close: c.c }))
+            scheduleSmc()
           }
           const p = prices?.[symbol.ticker]
           if (p?.b != null) {
@@ -244,9 +301,23 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     })
     chart.setSymbol({ ticker: symRef.current, pricePrecision: digits(symRef.current), volumePrecision: 0 })
     chart.setPeriod(TFS[tf])
+    // Lokaal: klik (zonder slepen) op de grafiek = de candle onder de muis koppelen aan coach-feedback
+    let down = null
+    const onDown = (e) => { down = { x: e.clientX, y: e.clientY } }
+    const onUp = (e) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return
+      const rect = box.current.getBoundingClientRect()
+      const p = chart.convertFromPixel([{ x: e.clientX - rect.left, y: e.clientY - rect.top }], { paneId: 'candle_pane' })?.[0]
+      const k = p?.dataIndex != null ? chart.getDataList()[p.dataIndex] : null
+      if (k) setPinned({ timestamp: k.timestamp, open: k.open, high: k.high, low: k.low, close: k.close })
+    }
+    if (CoachPanel) {
+      box.current.addEventListener('pointerdown', onDown, true)
+      box.current.addEventListener('pointerup', onUp, true)
+    }
     const ro = new ResizeObserver(() => chart.resize())
     ro.observe(box.current)
-    return () => { ro.disconnect(); unsubRef.current?.(); dispose(box.current) }
+    return () => { ro.disconnect(); unsubRef.current?.(); clearTimeout(smcTimer.current); dispose(box.current) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Instrument / timeframe wisselen
@@ -259,6 +330,44 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     const c = chartRef.current
     if (c && tfOf(c.getPeriod() || {}) !== tf) c.setPeriod(TFS[tf])
   }, [tf])
+
+  // SMC-instellingen gewijzigd → opslaan en opnieuw tekenen
+  useEffect(() => {
+    try { localStorage.setItem(SMC_KEY, JSON.stringify(smc)) } catch { /* */ }
+    redrawSmc(true)
+  }, [smc, redrawSmc])
+
+  // H1 (voor M15/M30-swings) en DXY (spiegel bij EURUSD/GBPUSD) erbij laden; alleen als het model aan staat
+  useEffect(() => {
+    const needModel = smc.on && (smc.model || smc.sweeps)
+    const key = `${sym}|${tf}|${needModel}`
+    if (smcExtra.current.key === key) return
+    smcExtra.current = { key, htf: null, dxy: null }
+    if (!needModel) return
+    let dead = false
+    const low = tf === 'M15' || tf === 'M30'
+    ;(async () => {
+      try {
+        const htf = low ? (await api.candles(sym, 'H1')).bars : null
+        let dxy = null
+        if (sym === 'EURUSD' || sym === 'GBPUSD') {
+          const [bars, dHtf, rows] = await Promise.all([
+            api.candles('DXY', tf).then(r => r.bars),
+            low ? api.candles('DXY', 'H1').then(r => r.bars) : null,
+            api.drawings('DXY').catch(() => []),
+          ])
+          dxy = { bars, htfBars: dHtf, userLevels: levelsOf(rows, liveRef.current?.alerts, 'DXY') }
+        }
+        if (dead || smcExtra.current.key !== key) return
+        smcExtra.current = { key, htf, dxy }
+        redrawSmc(true)
+      } catch (e) { console.warn('SMC extra', e) }
+    })()
+    return () => { dead = true }
+  }, [sym, tf, smc.on, smc.model, smc.sweeps, api, redrawSmc]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Eigen lijnen/alerts veranderd → model opnieuw (debounced)
+  useEffect(() => { scheduleSmc() }, [live.alerts, tick, news, scheduleSmc])
 
   // Alert-status op de lijnen bijwerken (🔔 + gestippeld)
   useEffect(() => {
@@ -434,6 +543,19 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     return () => window.removeEventListener('keydown', on)
   }, [sel, removeSelected, undo]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const coachContext = () => {
+    const c = chartRef.current
+    const data = c?.getDataList() || []
+    const vr = c?.getVisibleRange?.() || { from: 0, to: data.length - 1 }
+    const from = Math.max(0, vr.from), to = Math.min(data.length - 1, vr.to)
+    return {
+      symbol: sym, tf, smc_instellingen: smc,
+      candle: pinned?.timestamp ?? null, candle_ohlc: pinned,
+      beeld: { van: data[from] ? new Date(data[from].timestamp).toISOString() : null, tot: data[to] ? new Date(data[to].timestamp).toISOString() : null, candles: to - from + 1 },
+      markeringen_in_beeld: summarizeSmc(smcRes.current, data, from, to),
+    }
+  }
+
   const showTools = !TOUCH || edit
   const isAlertSel = sel?.name === 'hxAlert'
   return (
@@ -455,6 +577,10 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
           {Object.keys(TFS).map(k => <button key={k} type="button" role="tab" aria-selected={tf === k} className={tf === k ? 'is-on' : ''} onClick={() => { setTf(k); write(TF_KEY, k) }}>{k}</button>)}
         </div>
         <div className="hc-actions">
+          <div className="hc-smc">
+            <button type="button" className={`hc-act${smc.on ? ' is-on' : ''}`} onClick={() => setSmcOpen(o => !o)} aria-expanded={smcOpen} title="Smart Money Concepts: structuur, order blocks, FVG's, liquiditeit"><Layers size={14} /> SMC</button>
+            {smcOpen && <SmcSettings s={smc} onChange={setSmc} />}
+          </div>
           <button type="button" className="hc-act" onClick={undo} disabled={!undoN} title="Ongedaan maken (Ctrl+Z)"><Undo2 size={14} /> Ongedaan maken</button>
           {TOUCH && (
             <button type="button" className={`hc-act${edit ? ' is-on' : ''}`} onClick={() => setEdit(e => !e)} aria-pressed={edit}>
@@ -519,6 +645,7 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
             </div>
           )}
           <div ref={box} className="hc-chart" />
+          {CoachPanel && <React.Suspense fallback={null}><CoachPanel getContext={coachContext} pinned={pinned} onClearPin={() => setPinned(null)} /></React.Suspense>}
           {empty && (
             <div className="hc-empty">
               <p>Nog geen candles voor {symbolLabel(sym)} op {tf}.</p>
@@ -532,7 +659,7 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
       <p className="t-meta" style={{ margin: 0 }}>
         {sym === 'DXY' ? 'DXY berekend uit de zes paren (MT5-demo); kan een paar punten afwijken van TVC:DXY. ' : ''}
         {TOUCH && !edit ? 'Tik op Bewerken om te tekenen of lijnen te verslepen. ' : ''}
-        Tik een lijn aan voor een alert, kleur of verwijderen; 🔔-knop = alert op een prijs, gestippeld amber = alert. Lichte band = je venster {win[0]}–{win[1]}, rode streep = rood nieuws. Tijden in NL-tijd.
+        Tik een lijn aan voor een alert, kleur of verwijderen; 🔔-knop = alert op een prijs, gestippeld amber = alert. Lichte band = je venster {win[0]}–{win[1]}, rode streep = rood nieuws.{smc.on ? ' SMC: BOS/CHoCH (gestippeld = intern), blauw/roze vlak = order block, groen/rood vlak = FVG, ✕ = sweep, paarse cijfers = je model (1 sweep · 2 close terug · 3 displacement · 4 MSS · 5 FVG; grijs = buiten je venster of niet compleet), stippellijn = Asia/London-sessie, gestreept = maandag high/low.' : ''} Tijden in NL-tijd.
       </p>
     </div>
   )

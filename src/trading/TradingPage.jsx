@@ -212,7 +212,9 @@ function OutlookCard({ o, today, onSave, main }) {
 }
 
 function News({ news, today }) {
-  const week = mondayOf(today)
+  // Forex Factory geeft de week van zondag t/m zaterdag: op zondag staat de komende week er al in
+  const wd = new Date(today + 'T12:00').getDay()
+  const week = wd === 0 ? addDays(mondayOf(today), 7) : mondayOf(today)
   const list = news.filter(n => n.day >= week && n.day <= addDays(week, 6))
   const byDay = useMemo(() => { const g = new Map(); for (const n of list) { if (!g.has(n.day)) g.set(n.day, []); g.get(n.day).push(n) } return [...g.entries()] }, [list])
   if (!list.length) return <Card><EmptyState icon={Newspaper} title="Geen belangrijk nieuws gevonden" text="Rood nieuws voor USD, EUR en GBP (en oranje binnen 14:30–17:30) verschijnt hier zodra de weekkalender binnen is." /></Card>
