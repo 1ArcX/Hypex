@@ -6,6 +6,14 @@
 
 export const RELEASES = [
   {
+    id: 107,
+    date: '2026-12-13',
+    title: 'Grafiek: geen dubbele candles meer',
+    items: [
+      { area: 'app', text: 'Na het weekend stond er op H4 (en andere timeframes) een blok gelijke, verschoven candles. De grafiek laat zulke dubbele candles nu weg.' },
+    ],
+  },
+  {
     id: 106,
     date: '2026-12-13',
     title: 'Trading: nieuws op zondag',

@@ -4,6 +4,21 @@ import { supabase } from '../../supabaseClient'
 // Los van de grafiek zodat hij met nepdata te testen is.
 
 const PAGE = 1000
+const STEP = { M15: 15, M30: 30, H1: 60, H4: 240, D: 20 * 60 }
+
+/** Verschoven dubbele candles (oude agent, weekend-tijdzone) weglaten: een candle die eerder
+ *  begint dan de vorige + één timeframe hoort er niet. W/M blijven zoals ze zijn. */
+export function cleanBars(bars, tf) {
+  const step = STEP[tf] * 60000
+  if (!step) return bars
+  const out = []
+  for (const b of bars) {
+    const prev = out[out.length - 1]
+    if (prev && b.timestamp < prev.timestamp + step) continue
+    out.push(b)
+  }
+  return out
+}
 
 export const chartApi = {
   /** Candles ouder dan `before` (ms), nieuwste eerst opgehaald, oplopend terug. */
@@ -12,7 +27,7 @@ export const chartApi = {
     if (before) q = q.lt('t', new Date(before).toISOString())
     const { data, error } = await q
     if (error) throw new Error(error.message)
-    const bars = (data || []).map(r => ({ timestamp: Date.parse(r.t), open: r.o, high: r.h, low: r.l, close: r.c })).reverse()
+    const bars = cleanBars((data || []).map(r => ({ timestamp: Date.parse(r.t), open: r.o, high: r.h, low: r.l, close: r.c })).reverse(), tf)
     return { bars, more: (data || []).length === PAGE }
   },
   async drawings(symbol) {
