@@ -2021,3 +2021,17 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; -webkit-user
 .porsche-credit { display: block; margin-top: 8px; text-align: right; font-size: 9px; color: var(--c-text-3); opacity: .55; text-decoration: none; }
 .porsche-credit:hover { opacity: 1; text-decoration: underline; }
 @media (max-width: 480px) { .porsche-photo { width: 86%; right: -14px; } }
+
+/* Geld — desktopweergave (≥1024px breed): drie kolommen op Home */
+.geld-desk-grid {
+  display: grid;
+  grid-template-columns: minmax(360px, 1fr) minmax(380px, 1.15fr) minmax(340px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.geld-desk-col { min-width: 0; }
+.geld-wide { container: geld / inline-size; }
+@container geld (max-width: 1320px) {
+  .geld-desk-grid { grid-template-columns: minmax(340px, 1fr) minmax(340px, 1fr); }
+  .geld-desk-grid > .geld-desk-col:nth-child(3) { grid-column: 1 / -1; }
+}

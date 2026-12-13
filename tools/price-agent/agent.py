@@ -28,7 +28,7 @@ from logging.handlers import RotatingFileHandler
 from logic import (DXY_PARTS, TF_SECONDS, check_alerts, dxy, dxy_candle,
                    round_price, server_offset)
 
-VERSION = "1.0"
+VERSION = "1.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 STATE_PATH = os.path.join(HERE, "state.json")
@@ -124,6 +124,7 @@ class Feed:
                    "D": mt5.TIMEFRAME_D1, "W": mt5.TIMEFRAME_W1, "M": mt5.TIMEFRAME_MN1}
         self.offset = cfg.get("server_utc_offset_hours")
         self.offset = int(self.offset * 3600) if self.offset is not None else state.get("offset", 7200)
+        self.last_tick = None  # servertijd van de laatst geziene tick (om verse ticks te herkennen)
 
     def connect(self):
         mt5 = self.mt5
@@ -158,9 +159,14 @@ class Feed:
             if t is None or not t.bid:
                 continue
             out[s] = (t.bid, t.ask, t.time)
-        # Tijdzone van de broker bepalen uit een verse tick (MT5-tijden zijn servertijd)
+        # Tijdzone van de broker bepalen uit een verse tick (MT5-tijden zijn servertijd).
+        # Alleen als er echt een nieuwe tick binnenkwam: in het weekend blijft de laatste tick van
+        # vrijdag staan en zou de "tijdzone" elk half uur verschuiven (candles op verkeerde tijden).
         fresh = max((v[2] for v in out.values()), default=0)
-        off = server_offset(fresh, now, None) if fresh else None
+        is_new = bool(fresh) and self.last_tick is not None and fresh > self.last_tick
+        if fresh:
+            self.last_tick = max(fresh, self.last_tick or 0)
+        off = server_offset(fresh, now, None) if is_new else None
         if off is not None and self.cfg.get("server_utc_offset_hours") is None and off != self.offset and abs(fresh - off - now) < 120:
             log.info("Tijdzone broker: UTC%+.1f", off / 3600)
             self.offset = off

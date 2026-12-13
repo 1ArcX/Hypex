@@ -98,14 +98,16 @@ def check_alerts(alerts, prev_prices, prices, closed, now, done):
 
 
 def server_offset(tick_time_s, now_utc_s, fallback=None):
-    """Tijdzoneverschil van de broker (MT5-tijden zijn servertijd) in seconden, afgerond op 30 min.
+    """Tijdzoneverschil van de broker (MT5-tijden zijn servertijd) in seconden, afgerond op hele uren.
 
     Alleen betrouwbaar met een verse tick (markt open); anders de terugval.
+    Forex-brokers draaien op hele uren (meestal UTC+2/+3); verder dan ±5 uur = geen verse tick.
     """
     diff = tick_time_s - now_utc_s
-    if abs(diff) > 14 * 3600 + 900:
+    off = int(round(diff / 3600.0)) * 3600
+    if abs(off) > 5 * 3600 or abs(diff - off) > 600:
         return fallback
-    return int(round(diff / 1800.0)) * 1800
+    return off
 
 
 TF_SECONDS = {"M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "D": 86400, "W": 604800}

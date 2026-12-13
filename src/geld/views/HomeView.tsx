@@ -13,8 +13,11 @@ import type { BankState } from '../hooks/useBank'
 
 // Home: hero-saldo, dag- en weekbudget, alerts en recente transacties.
 // Detail (analyse, inkomsten, alle uitgaven) zit achter sheets.
-export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount, onOpenBudget, onOpenAnalyse, onOpenInkomsten, onOpenUitgaven, onEdit, onDelete, bank, onOpenBankInbox }: {
+// Desktop (wide): drie kolommen — links overzicht + rekeningen + Porsche, midden de analyse, rechts de transacties.
+export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount, onOpenBudget, onOpenAnalyse, onOpenInkomsten, onOpenUitgaven, onEdit, onDelete, bank, onOpenBankInbox, wide = false, analyse }: {
   stats: BudgetStats
+  wide?: boolean
+  analyse?: ReactNode
   bank?: BankState
   onOpenBankInbox?: () => void
   isCurrentMonth: boolean
@@ -35,10 +38,15 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
   const wColor = w.weekRemaining < 0 ? '#F87171'
     : w.weekAllowance > 0 && w.weekRemaining / w.weekAllowance < 0.25 ? '#FBBF24' : '#34D399'
 
-  return (
+  const bankBits = bank && isCurrentMonth && (
     <>
-      <MonthHeader showSearch />
+      <BankCard bank={bank} onOpenInbox={() => onOpenBankInbox?.()} />
+      <PorscheMeter />
+    </>
+  )
 
+  const overview = (
+    <>
       <div className="flex items-center justify-between mb-3.5">
         <h2 className="text-[22px] font-extrabold text-white/95 m-0">Overzicht</h2>
         <button onClick={onOpenBudget}
@@ -112,8 +120,7 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
         )
       })()}
       {/* Rekeningen (ING via Enable Banking): saldo's + inbox met nieuwe banktransacties */}
-      {bank && isCurrentMonth && <BankCard bank={bank} onOpenInbox={() => onOpenBankInbox?.()} />}
-      {bank && isCurrentMonth && <PorscheMeter />}
+      {!wide && bankBits}
 
       {/* Level 2: vandaag · deze week · inkomsten */}
       <div className={`grid ${isCurrentMonth ? 'grid-cols-3' : 'grid-cols-2'} gap-2 mb-2`}>
@@ -132,8 +139,8 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
           sub={s.hasRecurring ? 'verwacht' : 'Inkomsten & sparen →'} />
       </div>
 
-      {/* Level 3: prognose · spaarstreak · analyse */}
-      <div className="grid grid-cols-3 gap-2 mb-3.5">
+      {/* Level 3: prognose · spaarstreak · analyse (desktop: analyse staat al in beeld) */}
+      <div className={`grid ${wide ? 'grid-cols-2' : 'grid-cols-3'} gap-2 mb-3.5`}>
         <StatCard icon={<TrendingUp size={12} />} label="Prognose"
           value={s.projectedTotal === null ? 'Geen data' : fmtShort(s.projectedTotal)}
           tint={s.projectedTotal === null ? undefined : s.projectedOver ? '#F87171' : '#34D399'}
@@ -141,11 +148,13 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
         <StatCard icon={<ShieldCheck size={12} />} label="Spaarstreak" value={`${s.spaarStreak}d`}
           tint={s.spaarStreak < 3 ? '#F87171' : '#34D399'}
           sub={s.spaarStreak < 3 ? '🔓 Recent' : '🔒 Geen opname'} />
-        <StatCard icon={<BarChart3 size={12} />} label="Analyse"
-          value={s.regularExpenses.length > 0 ? 'Bekijk' : '–'}
-          sub={s.regularExpenses.length > 0 ? 'Categorieën & trends' : 'Nog geen uitgaven'}
-          onClick={s.regularExpenses.length > 0 ? onOpenAnalyse : undefined}
-          trailing={s.regularExpenses.length > 0 ? <ArrowRight size={14} /> : undefined} />
+        {!wide && (
+          <StatCard icon={<BarChart3 size={12} />} label="Analyse"
+            value={s.regularExpenses.length > 0 ? 'Bekijk' : '–'}
+            sub={s.regularExpenses.length > 0 ? 'Categorieën & trends' : 'Nog geen uitgaven'}
+            onClick={s.regularExpenses.length > 0 ? onOpenAnalyse : undefined}
+            trailing={s.regularExpenses.length > 0 ? <ArrowRight size={14} /> : undefined} />
+        )}
       </div>
 
       {/* Spaarwaarschuwingen */}
@@ -171,8 +180,10 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
         </div>
       )}
 
-      {/* Recente transacties */}
-      {s.allTransactions.length > 0 && (
+    </>
+  )
+
+  const recent = s.allTransactions.length > 0 && (
         <div className="mb-2">
           <div className="flex items-center justify-between mb-2.5">
             <SectionLabel className="!mb-0">Recent</SectionLabel>
@@ -181,12 +192,38 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
             </button>
           </div>
           <div className="flex flex-col gap-1.5">
-            {s.allTransactions.slice(0, 6).map(exp => (
+            {s.allTransactions.slice(0, wide ? 14 : 6).map(exp => (
               <TransactionRow key={exp.id} exp={exp} allCategories={s.allCategories} onEdit={onEdit} onDelete={onDelete} />
             ))}
           </div>
+          {wide && s.allTransactions.length > 14 && (
+            <button onClick={onOpenUitgaven} className="w-full mt-2 py-2 rounded-r-md text-[12px] font-semibold text-accent bg-white/[0.03] border border-white/[0.06] cursor-pointer">
+              Alle {s.allTransactions.length} transacties →
+            </button>
+          )}
         </div>
-      )}
+  )
+
+  if (wide) {
+    return (
+      <>
+        <MonthHeader showSearch />
+        <div className="geld-desk-grid">
+          <div className="geld-desk-col">{overview}{bankBits}</div>
+          <div className="geld-desk-col">{analyse}</div>
+          <div className="geld-desk-col">
+            {recent || <p className="text-[12px] text-white/35 m-0">Nog geen transacties deze maand.</p>}
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <MonthHeader showSearch />
+      {overview}
+      {recent}
     </>
   )
 }

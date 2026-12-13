@@ -13,11 +13,25 @@ export function AnalyseSheet({ stats, onClose, onOpenDay }: {
   onClose: () => void
   onOpenDay: (iso: string) => void
 }) {
+  return (
+    <Sheet onClose={onClose} title="📊 Analyse">
+      <AnalysePanel stats={stats} onOpenDay={onOpenDay} />
+    </Sheet>
+  )
+}
+
+// Inhoud van de analyse; op desktop staat deze direct op Home (middelste kolom)
+export function AnalysePanel({ stats, onOpenDay, title }: {
+  stats: BudgetStats
+  onOpenDay: (iso: string) => void
+  title?: boolean
+}) {
   const selYear = useGeldStore(s => s.selYear)
   const selMonth = useGeldStore(s => s.selMonth)
 
   return (
-    <Sheet onClose={onClose} title="📊 Analyse">
+    <>
+      {title && <h2 className="text-[17px] font-extrabold text-white/90 m-0 mb-2.5 mt-1">📊 Analyse</h2>}
       <div className={`${glassCardSm} p-4 mb-2.5`}>
         <p className="text-[12px] font-semibold text-white/60 mb-3">Uitgaven per week</p>
         <WeekBars weekTotals={stats.weekTotals}
@@ -43,6 +57,6 @@ export function AnalyseSheet({ stats, onClose, onOpenDay }: {
             daysInMonth={stats.daysInMonth} adjustedBase={stats.adjustedBase} totalSpent={stats.totalSpent} />
         </div>
       </div>
-    </Sheet>
+    </>
   )
 }

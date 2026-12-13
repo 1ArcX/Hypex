@@ -1,16 +1,18 @@
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { useMonthNav } from '../hooks/useMonthNav'
 import { useGeldStore } from '../store/geldStore'
+import { useGeldWide } from './ui/layout'
 
 // Gedeelde kop: maandnavigatie + zoekknop (alleen op Home)
 export function MonthHeader({ showSearch = false }: { showSearch?: boolean }) {
   const { monthLabel, isCurrentMonth, goToPrevMonth, goToNextMonth } = useMonthNav()
   const setSearchOpen = useGeldStore(s => s.setSearchOpen)
+  const wide = useGeldWide()
 
   const navBtn = 'w-9 h-9 rounded-full bg-white/[0.06] backdrop-blur-lg border border-white/10 flex items-center justify-center cursor-pointer shrink-0 transition-colors'
 
   return (
-    <div className="flex items-center gap-2 mb-5">
+    <div className={`flex items-center gap-2 mb-5${wide ? ' max-w-[520px] mx-auto' : ''}`}>
       <button onClick={goToPrevMonth} className={`${navBtn} text-white/60`}>
         <ChevronLeft size={16} />
       </button>

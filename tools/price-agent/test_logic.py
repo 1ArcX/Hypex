@@ -55,6 +55,9 @@ class Alerts(unittest.TestCase):
     def test_offset(self):
         self.assertEqual(server_offset(10_000 + 7200 + 3, 10_000), 7200)
         self.assertIsNone(server_offset(10_000 + 20 * 3600, 10_000))
+        # oude tick (weekend): geen half-uur-stappen meer, en te ver weg = geen tijdzone
+        self.assertIsNone(server_offset(10_000 + 7200 - 1800, 10_000))
+        self.assertIsNone(server_offset(10_000 - 9 * 3600, 10_000))
 
     def test_round(self):
         self.assertEqual(round_price("EURUSD", 1.084234567), 1.08423)

@@ -11,13 +11,15 @@ import { useSavingsData } from './hooks/useSavingsData'
 import { useYearExpenses } from './hooks/useYearExpenses'
 import { useBudgetStats } from './hooks/useBudgetStats'
 import { TabBar } from './components/TabBar'
+import { DesktopTabs } from './components/DesktopTabs'
+import { GeldWideContext, useMeasureWide } from './components/ui/layout'
 import { ActionSheet, type GeldAction } from './components/ActionSheet'
 import { Spinner } from './components/ui/Glass'
 import { HomeView } from './views/HomeView'
 import { EnveloppenView } from './views/EnveloppenView'
 import { JaarView } from './views/JaarView'
 import { SearchSheet } from './sheets/SearchSheet'
-import { AnalyseSheet } from './sheets/AnalyseSheet'
+import { AnalyseSheet, AnalysePanel } from './sheets/AnalyseSheet'
 import { InkomstenSheet } from './sheets/InkomstenSheet'
 import { UitgavenSheet } from './sheets/UitgavenSheet'
 import { EnvelopeSheet } from './sheets/EnvelopeSheet'
@@ -37,6 +39,7 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
   const setSearchOpen = useGeldStore(s => s.setSearchOpen)
   const refresh = useGeldStore(s => s.refresh)
   const { selYear, selMonth, isCurrentMonth } = useMonthNav()
+  const [rootRef, wide] = useMeasureWide()
 
   // Data
   const { expenses, prevExpenses, loading: expensesLoading, deleteExpense } = useExpenses(userId)
@@ -149,7 +152,7 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
 
   if (expensesLoading || configLoading) {
     return (
-      <div className="h-full flex items-center justify-center" style={{ background: 'var(--bg-base)' }}>
+      <div ref={rootRef} className="h-full flex items-center justify-center" style={{ background: 'var(--bg-base)' }}>
         <Spinner />
       </div>
     )
@@ -158,11 +161,16 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
   const defaultDate = isCurrentMonth ? undefined : monthEndOf(selYear, selMonth)
   const minBalance = stats.minBalance
 
+  const openDay = (iso: string) => { setUitgavenRange(null); setUitgavenDay(iso); setShowUitgaven(true) }
+
   return (
-    <div className="h-full relative overflow-hidden"
+    <GeldWideContext.Provider value={wide}>
+    <div ref={rootRef} className={`h-full relative overflow-hidden${wide ? ' geld-wide' : ''}`}
       style={{ background: 'radial-gradient(1100px 500px at 80% -10%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%), radial-gradient(900px 500px at -10% 100%, rgba(52,211,153,0.04), transparent 55%), var(--c-bg)' }}>
       <div className="h-full overflow-y-auto" style={{ WebkitOverflowScrolling: 'touch' }}>
-        <div className="max-w-[480px] mx-auto px-4 pt-5" style={{ paddingBottom: 'calc(110px + env(safe-area-inset-bottom))' }}>
+        <div className={wide ? 'max-w-[1500px] mx-auto px-7 pt-6 pb-10' : 'max-w-[480px] mx-auto px-4 pt-5'}
+          style={wide ? undefined : { paddingBottom: 'calc(110px + env(safe-area-inset-bottom))' }}>
+          {wide && <DesktopTabs onAdd={() => setActionOpen(true)} />}
           {activeTab === 'home' && (
             <HomeView stats={stats} isCurrentMonth={isCurrentMonth}
               remainingLoan={savings.remainingLoan} openLoansCount={savings.openLoans.length}
@@ -171,7 +179,8 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
               onOpenInkomsten={() => setShowInkomsten(true)}
               onOpenUitgaven={() => setShowUitgaven(true)}
               onEdit={openEdit} onDelete={deleteExpense}
-              bank={bank} onOpenBankInbox={() => setShowBankInbox(true)} />
+              bank={bank} onOpenBankInbox={() => setShowBankInbox(true)}
+              wide={wide} analyse={wide ? <AnalysePanel stats={stats} onOpenDay={openDay} title /> : undefined} />
           )}
           {activeTab === 'enveloppen' && (
             <EnveloppenView stats={stats} onOpenBudget={() => setShowBudget(true)} onOpenCategory={setEnvelopeCat} />
@@ -182,7 +191,7 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
         </div>
       </div>
 
-      <TabBar onAdd={() => setActionOpen(true)} onHome={onClose} />
+      {!wide && <TabBar onAdd={() => setActionOpen(true)} onHome={onClose} />}
 
       {/* Sheets */}
       {actionOpen && <ActionSheet onClose={() => setActionOpen(false)} onAction={handleAction} />}
@@ -193,7 +202,7 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
       )}
       {showAnalyse && (
         <AnalyseSheet stats={stats} onClose={() => setShowAnalyse(false)}
-          onOpenDay={iso => { setUitgavenRange(null); setUitgavenDay(iso); setShowUitgaven(true) }} />
+          onOpenDay={openDay} />
       )}
       {showInkomsten && (
         <InkomstenSheet stats={stats} savings={savings} userId={userId} isCurrentMonth={isCurrentMonth}
@@ -279,7 +288,9 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
           }} />
       )}
 
-      <style>{`@keyframes geldSheetUp { from { transform: translateY(40px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }`}</style>
+      <style>{`@keyframes geldSheetUp { from { transform: translateY(40px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@keyframes geldSheetSide { from { transform: translateX(40px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }`}</style>
     </div>
+    </GeldWideContext.Provider>
   )
 }

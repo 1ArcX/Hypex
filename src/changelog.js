@@ -6,6 +6,24 @@
 
 export const RELEASES = [
   {
+    id: 104,
+    date: '2026-12-13',
+    title: 'Grafiek: geen nep-candles meer in het weekend',
+    items: [
+      { area: 'app', text: 'In het weekend verschenen er in de Hypex-grafiek rijen identieke candles na vrijdag. De prijs-agent dacht dat de tijdzone van de broker verschoof omdat er geen nieuwe koersen kwamen; dat is opgelost, de tijdzone blijft nu vast.' },
+    ],
+  },
+  {
+    id: 102,
+    date: '2026-12-11',
+    title: 'Geld op de pc: alles in één overzicht',
+    items: [
+      { area: 'geld', text: 'Op een breed scherm staat Geld nu in drie kolommen: links je overzicht, rekeningen en de Porsche-meter, in het midden de analyse (per week, per dag, categorieën en saldo) en rechts je laatste transacties.' },
+      { area: 'geld', text: 'De tabs Home, Enveloppen en Jaar en de knop Nieuw staan bovenaan in plaats van onderin; enveloppen en maanden staan naast elkaar.' },
+      { area: 'geld', text: 'Uitgaven, inkomsten, enveloppen en zoeken openen als paneel rechts, zodat je het overzicht blijft zien. Esc sluit het paneel. Op je telefoon blijft alles hetzelfde.' },
+    ],
+  },
+  {
     id: 101,
     date: '2026-12-11',
     title: 'Grafiek: alerts op de grafiek, ongedaan maken en bewerkmodus',

@@ -4,6 +4,7 @@ import { ProgressBar, EmptyState } from '../components/ui/Glass'
 import type { BudgetStats } from '../hooks/useBudgetStats'
 import { fmt } from '../lib/format'
 import { envelopeProgress } from '../lib/budget'
+import { useGeldWide } from '../components/ui/layout'
 
 // Enveloppen: budget vs. besteed per categorie, met carryover-schaling
 // en spaargeld-segment in de balk
@@ -13,6 +14,7 @@ export function EnveloppenView({ stats, onOpenBudget, onOpenCategory }: {
   onOpenCategory: (catId: string) => void
 }) {
   const s = stats
+  const wide = useGeldWide()
   const allEmpty = s.allCategories.every(c => !(s.catBudgets[c.id] || 0) && !(s.spentByCategory[c.id] || 0))
 
   return (
@@ -39,7 +41,7 @@ export function EnveloppenView({ stats, onOpenBudget, onOpenCategory }: {
         </div>
       )}
 
-      <div className="flex flex-col gap-2">
+      <div className={wide ? 'grid grid-cols-2 xl:grid-cols-3 gap-2.5 items-start' : 'flex flex-col gap-2'}>
         {s.allCategories.map(cat => {
           const budget = s.catBudgetOf(cat.id)
           const origBudget = s.catBudgets[cat.id] || 0

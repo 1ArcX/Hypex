@@ -4,6 +4,7 @@ import type { BudgetStats } from '../hooks/useBudgetStats'
 import type { Expense } from '../types'
 import { buildYearMonthly } from '../lib/year'
 import { fmt } from '../lib/format'
+import { useGeldWide } from '../components/ui/layout'
 
 const MONTHS_NL = ['Jan', 'Feb', 'Mrt', 'Apr', 'Mei', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dec']
 
@@ -17,6 +18,7 @@ export function JaarView({ stats, yearExpenses, config }: {
   const selMonth = useGeldStore(s => s.selMonth)
   const setActiveTab = useGeldStore(s => s.setActiveTab)
   const store = useGeldStore
+  const wide = useGeldWide()
 
   const nowY = new Date().getFullYear()
   const yearMonthly = buildYearMonthly(yearExpenses, config, selYear)
@@ -68,7 +70,7 @@ export function JaarView({ stats, yearExpenses, config }: {
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5">
+      <div className={wide ? 'grid grid-cols-2 gap-2 items-start' : 'flex flex-col gap-1.5'}>
         {yearMonthly.map(({ m, spent, income, hasDat, vacSpent, vacOvY }) => {
           const isSelMonth = m === selMonth
           const barW = maxSpent > 0 ? (spent / maxSpent) * 100 : 0
