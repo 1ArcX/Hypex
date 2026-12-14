@@ -18,6 +18,7 @@ import { Spinner } from './components/ui/Glass'
 import { HomeView } from './views/HomeView'
 import { EnveloppenView } from './views/EnveloppenView'
 import { JaarView } from './views/JaarView'
+import { WrappedStory } from './wrapped/WrappedStory'
 import { SearchSheet } from './sheets/SearchSheet'
 import { AnalyseSheet, AnalysePanel } from './sheets/AnalyseSheet'
 import { InkomstenSheet } from './sheets/InkomstenSheet'
@@ -64,6 +65,7 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
   const [uitgavenRange, setUitgavenRange] = useState<{ from: string; to: string } | null>(null)
   const [envelopeCat, setEnvelopeCat] = useState<string | null>(null)
   const [showBankInbox, setShowBankInbox] = useState(false)
+  const [wrappedYear, setWrappedYear] = useState<number | null>(null)
 
   // Hypex Live: Claude laat iets in Geld zien → tab, envelop openen of uitgaven van een dag (met opgelichte uitgaven)
   const setActiveTab = useGeldStore(s => s.setActiveTab)
@@ -180,13 +182,14 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
               onOpenUitgaven={() => setShowUitgaven(true)}
               onEdit={openEdit} onDelete={deleteExpense}
               bank={bank} onOpenBankInbox={() => setShowBankInbox(true)}
+              onOpenWrapped={setWrappedYear}
               wide={wide} analyse={wide ? <AnalysePanel stats={stats} onOpenDay={openDay} title /> : undefined} />
           )}
           {activeTab === 'enveloppen' && (
             <EnveloppenView stats={stats} onOpenBudget={() => setShowBudget(true)} onOpenCategory={setEnvelopeCat} />
           )}
           {activeTab === 'jaar' && (
-            <JaarView stats={stats} yearExpenses={yearExpenses} config={config} />
+            <JaarView stats={stats} yearExpenses={yearExpenses} config={config} onOpenWrapped={setWrappedYear} />
           )}
         </div>
       </div>
@@ -194,6 +197,9 @@ export default function GeldPage({ userId, onClose }: { userId: string; onClose?
       {!wide && <TabBar onAdd={() => setActionOpen(true)} onHome={onClose} />}
 
       {/* Sheets */}
+      {wrappedYear && (
+        <WrappedStory userId={userId} year={wrappedYear} categories={stats.allCategories} onClose={() => setWrappedYear(null)} />
+      )}
       {actionOpen && <ActionSheet onClose={() => setActionOpen(false)} onAction={handleAction} />}
       {showBankInbox && <BankInboxSheet bank={bank} categories={stats.allCategories} onClose={() => setShowBankInbox(false)} />}
       {searchOpen && (

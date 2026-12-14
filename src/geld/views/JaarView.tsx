@@ -5,14 +5,16 @@ import type { Expense } from '../types'
 import { buildYearMonthly } from '../lib/year'
 import { fmt } from '../lib/format'
 import { useGeldWide } from '../components/ui/layout'
+import { WrappedButton } from '../wrapped/WrappedButton'
 
 const MONTHS_NL = ['Jan', 'Feb', 'Mrt', 'Apr', 'Mei', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dec']
 
 // Jaaroverzicht: totalen + maandlijst; tik op een maand om die te openen
-export function JaarView({ stats, yearExpenses, config }: {
+export function JaarView({ stats, yearExpenses, config, onOpenWrapped }: {
   stats: BudgetStats
   yearExpenses: Expense[]
   config: Parameters<typeof buildYearMonthly>[1]
+  onOpenWrapped?: (year: number) => void
 }) {
   const selYear = useGeldStore(s => s.selYear)
   const selMonth = useGeldStore(s => s.selMonth)
@@ -50,6 +52,8 @@ export function JaarView({ stats, yearExpenses, config }: {
           )}
         </div>
       </div>
+
+      {onOpenWrapped && selYear >= 2026 && <WrappedButton year={selYear} onOpen={() => onOpenWrapped(selYear)} className="mb-4" />}
 
       <div className={`grid grid-cols-2 gap-2.5 ${totalYearVac > 0 ? 'mb-2' : 'mb-4'}`}>
         <GlassCard className="px-4 py-3 !rounded-2xl">

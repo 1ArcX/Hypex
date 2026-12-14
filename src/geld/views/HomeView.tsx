@@ -10,16 +10,18 @@ import { fmt, fmtShort } from '../lib/format'
 import { BankCard } from '../components/BankCard'
 import { PorscheMeter } from '../components/PorscheMeter'
 import type { BankState } from '../hooks/useBank'
+import { WrappedButton, homeWrappedYear } from '../wrapped/WrappedButton'
 
 // Home: hero-saldo, dag- en weekbudget, alerts en recente transacties.
 // Detail (analyse, inkomsten, alle uitgaven) zit achter sheets.
 // Desktop (wide): drie kolommen — links overzicht + rekeningen + Porsche, midden de analyse, rechts de transacties.
-export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount, onOpenBudget, onOpenAnalyse, onOpenInkomsten, onOpenUitgaven, onEdit, onDelete, bank, onOpenBankInbox, wide = false, analyse }: {
+export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount, onOpenBudget, onOpenAnalyse, onOpenInkomsten, onOpenUitgaven, onEdit, onDelete, bank, onOpenBankInbox, onOpenWrapped, wide = false, analyse }: {
   stats: BudgetStats
   wide?: boolean
   analyse?: ReactNode
   bank?: BankState
   onOpenBankInbox?: () => void
+  onOpenWrapped?: (year: number) => void
   isCurrentMonth: boolean
   remainingLoan: number
   openLoansCount: number
@@ -38,8 +40,10 @@ export function HomeView({ stats, isCurrentMonth, remainingLoan, openLoansCount,
   const wColor = w.weekRemaining < 0 ? '#F87171'
     : w.weekAllowance > 0 && w.weekRemaining / w.weekAllowance < 0.25 ? '#FBBF24' : '#34D399'
 
+  const wrapYear = homeWrappedYear()
   const bankBits = bank && isCurrentMonth && (
     <>
+      {onOpenWrapped && wrapYear && <WrappedButton year={wrapYear} onOpen={() => onOpenWrapped(wrapYear)} className="mb-3" />}
       <BankCard bank={bank} onOpenInbox={() => onOpenBankInbox?.()} />
       <PorscheMeter />
     </>

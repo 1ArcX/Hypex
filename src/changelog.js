@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 108,
+    date: '2026-12-14',
+    title: 'Geld: ING Wrapped',
+    items: [
+      { area: 'geld', text: 'Nieuw: ING Wrapped, je jaar in geld als verhaal zoals Spotify Wrapped. Open hem in Geld → Jaar, of in december en januari bovenaan Home.' },
+      { area: 'geld', text: 'Je ziet wat je uitgaf en wat binnenkwam, je duurste maand, waar je het vaakst kwam, je top 5, je grootste categorie, je grootste betaling, de kleintjes onder €5, je vaste betalingen, je favoriete betaaldag, je langste reeks zonder uitgaven, wat je spaarde en je geld-type.' },
+      { area: 'geld', text: 'Tik rechts voor verder, links voor terug en houd vast om te pauzeren. Op de pc werken de pijltjes en Esc. Overboekingen naar je spaarrekeningen tellen niet als uitgave.' },
+    ],
+  },
+  {
     id: 107,
     date: '2026-12-13',
     title: 'Grafiek: geen dubbele candles meer',
