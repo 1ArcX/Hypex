@@ -61,6 +61,9 @@ const RecapPage = lazy(() => import('./recap/RecapPage'))
 const TradingPage = lazy(() => import('./trading/TradingPage'))
 const NutritionPage = lazy(() => import('./nutrition/NutritionPage'))
 const SptsPage = lazy(() => import('./spts/SptsPage'))
+const DecisionPage = lazy(() => import('./trading/DecisionPage'))
+// /beslissing/<alert_event_id> (uit een prijsalert-melding) → losse pagina voor Neem/Pass + zekerheid
+const decisionFromPath = () => (window.location.pathname.match(/^\/beslissing\/(\d+)\/?$/) || [])[1] || null
 
 const ADMIN_EMAIL = 'zhafirfachri@gmail.com'
 
@@ -111,6 +114,8 @@ export default function App() {
   const [feedSheetOpen, setFeedSheetOpen] = useState(false)
   const [magisterError, setMagisterError] = useState(null)
   const [detailTask, setDetailTask] = useState(null)
+  const [decisionId, setDecisionId] = useState(decisionFromPath)
+  useEffect(() => { const on = () => setDecisionId(decisionFromPath()); window.addEventListener('popstate', on); return () => window.removeEventListener('popstate', on) }, [])
   const [pomodoroSeedTask, setPomodoroSeedTask] = useState(null)
   const [subjectLinks, setSubjectLinks] = useState({})
   const [showPwaPrompt, setShowPwaPrompt] = useState(false)
@@ -920,7 +925,10 @@ export default function App() {
   useEffect(() => {
     const go = (url) => {
       try {
-        const q = new URL(url, window.location.origin).searchParams
+        const full = new URL(url, window.location.origin)
+        const dec = full.pathname.match(/^\/beslissing\/(\d+)\/?$/)
+        if (dec) { window.history.pushState(null, '', full.pathname + full.search); setDecisionId(dec[1]); return }
+        const q = full.searchParams
         const page = q.get('page')
         if (page && PAGE_NAMES[page]) handleSetActivePage(page)
         const sptsAcc = q.get('spts') // SPTS-melding → dat account openen
@@ -994,6 +1002,17 @@ export default function App() {
     <div style={{ background: 'var(--bg-base)', height: 'var(--app-height, 100dvh)', overflowY: 'auto' }}>
       <AuthPage />
     </div>
+  )
+
+  if (decisionId) return (
+    <Suspense fallback={<div style={{ background: 'var(--bg-base)', minHeight: '100dvh' }} />}>
+      <DecisionPage eventId={decisionId} onClose={() => {
+        window.history.replaceState(null, '', '/')
+        setDecisionId(null)
+        handleSetActivePage('trading')
+        try { localStorage.setItem('trading_tab', 'decisions') } catch { /* */ }
+      }} />
+    </Suspense>
   )
 
   const displayName = userProfile?.full_name || user?.email?.split('@')[0] || 'Student'

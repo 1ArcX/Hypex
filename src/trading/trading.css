@@ -311,3 +311,51 @@
 .coach-list p { margin: 2px 0 0; white-space: pre-wrap; }
 .coach-meta { font-size: 11px; color: var(--c-text-3, #8b8b93); }
 .coach-reply { color: #a78bfa; }
+
+/* ── Grafiek: alert op een tekening, richting + zone-timeframe ── */
+.hc-selbar button.is-on { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #111); }
+.hc-selbar button.hc-confirm { border-color: var(--accent); color: var(--accent); }
+.hc-selbar button:disabled { opacity: .45; cursor: default; }
+
+/* ── Beslissing (/beslissing/<id>): telefoon eerst, grote knoppen ── */
+.dc-page { min-height: 100dvh; background: var(--c-bg, var(--bg-base)); color: var(--c-text); display: flex; justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 20px); }
+.dc-shell { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
+.dc-head { display: flex; align-items: center; justify-content: space-between; }
+.dc-close { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text); display: grid; place-items: center; cursor: pointer; }
+.dc-card { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-lg); padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.dc-inst { display: flex; align-items: center; gap: 10px; font-size: 22px; }
+.dc-dir { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; }
+.dc-dir.is-long { color: var(--c-success, #22c55e); }
+.dc-dir.is-short { color: var(--c-danger, #f43f5e); }
+.dc-zone { font-size: 15px; font-weight: 600; }
+.dc-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.dc-facts dt { font-size: 11px; color: var(--c-text-3, var(--text-3)); text-transform: uppercase; letter-spacing: .04em; }
+.dc-facts dd { margin: 2px 0 0; font-size: 15px; font-weight: 600; }
+.dc-q { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.35; }
+.dc-big { margin: 0; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.dc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dc-five { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.dc-btn { min-height: 76px; border-radius: var(--r-lg); border: 1px solid var(--c-border); background: var(--c-surface-2); color: var(--c-text);
+  font: inherit; font-size: 22px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.dc-btn:active { transform: scale(.97); }
+.dc-btn:disabled { opacity: .5; }
+.dc-btn.is-take { border-color: color-mix(in srgb, var(--c-success, #22c55e) 60%, transparent); background: color-mix(in srgb, var(--c-success, #22c55e) 16%, var(--c-surface-2)); }
+.dc-btn.is-pass { border-color: var(--c-border-strong, var(--c-border)); }
+.dc-num { min-height: 64px; font-size: 24px; }
+.dc-scale { display: flex; justify-content: space-between; margin: 0; }
+.dc-locked { border-color: var(--c-border-strong, var(--c-border)); }
+.dc-ok { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--c-success, #22c55e); font-weight: 600; font-size: 14px; }
+.dc-note { margin: 0; white-space: pre-wrap; }
+.dc-textarea { width: 100%; box-sizing: border-box; border-radius: var(--r-md); border: 1px solid var(--c-border); background: var(--c-surface-2); color: var(--c-text); font: inherit; padding: 10px; resize: vertical; }
+.dc-wide { width: 100%; justify-content: center; min-height: 44px; text-align: center; text-decoration: none; display: inline-flex; align-items: center; }
+
+/* ── Trading → Beslissingen ── */
+.dc-view { display: flex; flex-direction: column; gap: 12px; }
+.dc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.dc-scroll { overflow-x: auto; }
+.dc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dc-table th { text-align: left; font-weight: 600; color: var(--c-text-3, var(--text-3)); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px; border-bottom: 1px solid var(--c-border); white-space: nowrap; }
+.dc-table td { padding: 8px; border-bottom: 1px solid var(--c-border); white-space: nowrap; }
+.dc-table tr.is-dim td { opacity: .55; }
+.dc-table a { color: inherit; text-decoration: underline; text-decoration-color: var(--c-border-strong, var(--c-border)); }

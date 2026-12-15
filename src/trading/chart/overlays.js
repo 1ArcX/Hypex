@@ -77,8 +77,10 @@ export function registerHypexOverlays() {
     createPointFigures: ({ coordinates, overlay }) => {
       if (coordinates.length < 2) return []
       const [a, b] = coordinates, c = colorOf(overlay)
-      return [{ type: 'rect', attrs: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) },
-        styles: { style: 'stroke_fill', color: alpha(c, 0.18), borderColor: alpha(c, 0.7), borderSize: 1 } }]
+      const out = [{ type: 'rect', attrs: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) },
+        styles: { style: 'stroke_fill', borderStyle: overlay.extendData?.alert ? 'dashed' : 'solid', color: alpha(c, 0.18), borderColor: alpha(c, 0.7), borderSize: 1 } }]
+      if (overlay.extendData?.alert) out.push(label(Math.min(a.x, b.x) + 4, Math.min(a.y, b.y) + 10, '🔔', c, 'left'))
+      return out
     },
   })
 

@@ -5,6 +5,7 @@ import { todayISO } from '../utils/recurrence'
 import { useTrading, accountStatus, filterNews, mondayOf, addDays, net, r2 } from './useTrading'
 import { useTradingLive } from './useTradingLive'
 import AlertsView from './AlertsView'
+import DecisionsView from './DecisionsView'
 import ChartTab from './ChartTab'
 import OverviewView from './OverviewView'
 import './trading.css'
@@ -16,6 +17,7 @@ const TABS = [
   { value: 'overview', label: 'Overzicht' },
   { value: 'chart', label: 'Grafiek' },
   { value: 'alerts', label: 'Alerts' },
+  { value: 'decisions', label: 'Beslissingen' },
   { value: 'journal', label: 'Journal' },
   { value: 'outlook', label: 'Outlook' },
   { value: 'news', label: 'Nieuws' },
@@ -56,6 +58,7 @@ export default function TradingPage({ userId }) {
           : !t.account ? <Card><EmptyState icon={LineChart} title="Nog geen account" text="Vraag Atlas om je challenge-account aan te maken (balans en startbalans)." /></Card>
           : tab === 'alerts' ? (live.missing ? <Card><EmptyState icon={Database} title="Alerts nog niet klaar" text="Draai supabase/migrations/add_trading_live.sql in Supabase → SQL Editor en herlaad de pagina." /></Card> : live.loaded ? <AlertsView live={live} /> : <p className="t-meta">Laden…</p>)
           : tab === 'chart' ? <ChartTab live={live} riskBase={t.account.kind === 'challenge' ? Number(t.account.start_balance) : Number(t.account.balance)} riskPct={st?.rules.risk_pct ?? 1} window={String(st?.rules.window || '14:30-17:30').split('-')} news={news} />
+          : tab === 'decisions' ? <DecisionsView />
           : tab === 'journal' ? <Journal trades={t.trades} today={today} onSave={t.updateTrade} />
           : tab === 'outlook' ? <Outlooks outlooks={t.outlooks} today={today} onSave={t.updateOutlook} />
           : tab === 'news' ? <News news={news} today={today} />

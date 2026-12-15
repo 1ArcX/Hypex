@@ -22,6 +22,8 @@ const tfOf = (p) => Object.keys(TFS).find(k => TFS[k].type === p.type && TFS[k].
 const INTRADAY = ['M15', 'M30', 'H1']
 const BUILTIN = new Set(['segment', 'parallelStraightLine'])
 const LINES = new Set(['hxHline', 'hxHray'])
+const ALERTABLE = new Set([...LINES, 'hxZone']) // tekeningen die een alert kunnen worden (lijn = level, zone = rand)
+const ZONE_TFS = ['M15', 'H1', 'H4', 'D1', 'W1']
 const SMC_KEY = 'trading_chart_smc_v2'
 const readSmc = () => { try { return { ...SMC_DEFAULT, ...JSON.parse(localStorage.getItem(SMC_KEY) || '{}') } } catch { return { ...SMC_DEFAULT } } }
 const SYM_KEY = 'trading_chart_symbol', TF_KEY = 'trading_chart_tf', COLOR_KEY = 'trading_chart_color'
@@ -69,6 +71,8 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
   const [tool, setTool] = useState(null)
   const [sel, setSel] = useState(null) // { id, name, alertId? }
   const [pending, setPending] = useState(null) // nieuwe alert: { id, level }
+  const [ask, setAsk] = useState(null) // alert op een tekening: eerst richting + zone-timeframe { kind, tfKey, dir, ztf }
+  useEffect(() => { setAsk(null) }, [sel?.id])
   const [edit, setEdit] = useState(!TOUCH) // telefoon: eerst "Bewerken", anders verschuif je zo iets per ongeluk
   const [tick, setTick] = useState(0) // grafiek/tekeningen geladen → alertlijnen opnieuw zetten
   const [empty, setEmpty] = useState(false)
@@ -89,6 +93,13 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
   const lastTs = () => chartRef.current?.getDataList().at(-1)?.timestamp ?? Date.now()
   const round = (v) => Number(Number(v).toFixed(digits(symRef.current)))
   const dirFor = (level) => { const p = liveRef.current.prices[symRef.current]?.b; return p == null ? 'above' : level > p ? 'above' : 'below' }
+  // Level + grenzen van een tekening: lijn = één prijs; zone = long → bovenrand (prijs komt van boven), short → onderrand
+  const zoneLevel = (o, dir) => {
+    const vals = o.points.map(p => p.value).filter(v => v != null)
+    const up = round(Math.max(...vals)), lo = round(Math.min(...vals))
+    if (o.name !== 'hxZone' || vals.length < 2) return { level: round(vals[0]), zone_upper: round(vals[0]), zone_lower: round(vals[0]) }
+    return { level: dir === 'short' ? lo : up, zone_upper: up, zone_lower: lo }
+  }
 
   // ── ongedaan maken ─────────────────────────────────────────────────────────
   const pushUndo = useCallback((fn) => {
@@ -101,7 +112,8 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     setSel(null)
     if (fn) { try { await fn() } catch (e) { setError(`Ongedaan maken lukte niet: ${e.message}`) } }
   }, [])
-  const alertCopy = (a) => ({ symbol: a.symbol, kind: a.kind, level: a.level, direction: a.direction, tf: a.tf, drawing_id: a.drawing_id ?? null, note: a.note ?? null })
+  const alertCopy = (a) => ({ symbol: a.symbol, kind: a.kind, level: a.level, direction: a.direction, tf: a.tf, drawing_id: a.drawing_id ?? null, note: a.note ?? null,
+    ...(a.zone_dir ? { zone_dir: a.zone_dir, zone_tf: a.zone_tf, zone_upper: a.zone_upper, zone_lower: a.zone_lower } : {}) })
 
   // ── tekeningen ─────────────────────────────────────────────────────────────
   const ext = (row, extra = {}) => ({ color: row.color || COLORS[0], symbol: row.symbol, text: row.data?.text, risk: opts.current.riskPct, base: opts.current.riskBase, alert: !!alertFor(row.id), ...extra })
@@ -136,19 +148,19 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     onPressedMoveStart: ({ overlay }) => { moveFrom.current[overlay.id] = overlay.points.map(p => ({ ...p })) },
     onPressedMoveEnd: ({ overlay }) => {
       persist(overlay)
-      // Lijn met alert verschoven → alert verschuift mee
-      const a = LINES.has(overlay.name) && alertFor(overlay.id)
-      if (a && overlay.points[0]?.value != null) liveRef.current.updateAlert(a.id, { level: round(overlay.points[0].value) })
+      // Lijn of zone met alert verschoven → alert (en zonegrenzen) verschuift mee
+      const a = ALERTABLE.has(overlay.name) && alertFor(overlay.id)
+      if (a && overlay.points[0]?.value != null) liveRef.current.updateAlert(a.id, zoneLevel(overlay, a.zone_dir))
       const from = moveFrom.current[overlay.id]
       if (!from) return
       delete moveFrom.current[overlay.id]
-      const id = overlay.id, oldLevel = a?.level
+      const id = overlay.id, oldLevel = a ? { level: a.level, zone_upper: a.zone_upper ?? null, zone_lower: a.zone_lower ?? null } : null
       pushUndo(async () => {
         const c = chartRef.current, o = c?.getOverlays({ id })?.[0]
         if (!o) return
         c.overrideOverlay({ id, points: from })
         persist({ ...o, points: from })
-        if (a) await liveRef.current.updateAlert(a.id, { level: oldLevel })
+        if (a) await liveRef.current.updateAlert(a.id, oldLevel)
       })
     },
     onSelected: ({ overlay }) => { setSel({ id: overlay.id, name: overlay.name }); setPending(null) },
@@ -374,7 +386,7 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     const c = chartRef.current
     if (!c) return
     for (const o of c.getOverlays({ groupId: 'drawings' })) {
-      if (!LINES.has(o.name)) continue
+      if (!ALERTABLE.has(o.name)) continue
       const has = !!alertFor(o.id)
       if (!!o.extendData?.alert !== has) c.overrideOverlay({ id: o.id, extendData: { ...o.extendData, alert: has } })
     }
@@ -513,13 +525,19 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
     pushUndo(() => { const x = chartRef.current?.getOverlays({ id })?.[0]; if (x) applyColor(x, old) })
   }
 
-  const makeAlert = async (kind, tfKey) => {
+  // Alert op een tekening: eerst soort (Kruisen/close), dan één keer richting + timeframe van de zone (voor de beslissingen-log)
+  const makeAlert = (kind, tfKey) => setAsk({ kind, tfKey, dir: null, ztf: null })
+  const confirmZoneAlert = async () => {
     const o = selected()
-    if (!o) return
-    const level = round(o.points[0].value)
+    if (!o || !ask?.dir || !ask?.ztf) return
+    const { kind, tfKey, dir, ztf } = ask
+    setAsk(null)
+    const z = zoneLevel(o, dir)
+    const level = z.level
     const old = alertFor(o.id)
     if (old) await live.deleteAlert(old.id)
-    const a = await live.addAlert({ symbol: sym, kind, level, direction: kind === 'cross' ? null : dirFor(level), tf: kind === 'close_beyond' ? tfKey : null, drawing_id: o.id, note: 'van de grafiek' })
+    const a = await live.addAlert({ symbol: sym, kind, level, direction: kind === 'cross' ? null : dirFor(level), tf: kind === 'close_beyond' ? tfKey : null, drawing_id: o.id, note: 'van de grafiek',
+      zone_dir: dir, zone_tf: ztf, zone_upper: z.zone_upper, zone_lower: z.zone_lower })
     if (a) persist(o, { alert_id: a.id })
     const oldCopy = old ? alertCopy(old) : null
     if (a) pushUndo(async () => { await liveRef.current.deleteAlert(a.id); if (oldCopy) await liveRef.current.addAlert(oldCopy) })
@@ -626,9 +644,19 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
                   <button type="button" className="danger" onClick={removeSelected}><BellOff size={13} /> Alert uit</button>
                 </>
               )}
-              {!isAlertSel && LINES.has(sel.name) && (selAlertRow ? (
+              {!isAlertSel && ALERTABLE.has(sel.name) && ask && (
                 <>
-                  <span className="hc-alerton"><Bell size={13} /> {selAlertRow.kind === 'close_beyond' ? `${selAlertRow.tf}-close` : 'Kruisen'}</span>
+                  <span className="hc-sel-label"><Bell size={13} /> {ask.kind === 'close_beyond' ? `${ask.tfKey}-close` : 'Kruisen'} · richting:</span>
+                  {['long', 'short'].map(d => <button key={d} type="button" className={ask.dir === d ? 'is-on' : ''} aria-pressed={ask.dir === d} onClick={() => setAsk(x => ({ ...x, dir: d }))}>{d === 'long' ? 'Long' : 'Short'}</button>)}
+                  <span className="hc-sel-label">zone:</span>
+                  {ZONE_TFS.map(t => <button key={t} type="button" className={ask.ztf === t ? 'is-on' : ''} aria-pressed={ask.ztf === t} onClick={() => setAsk(x => ({ ...x, ztf: t }))}>{t}</button>)}
+                  <button type="button" className="hc-confirm" disabled={!ask.dir || !ask.ztf} onClick={confirmZoneAlert}><Check size={13} /> Zet alert</button>
+                  <button type="button" onClick={() => setAsk(null)} aria-label="Annuleren"><X size={13} /></button>
+                </>
+              )}
+              {!isAlertSel && ALERTABLE.has(sel.name) && !ask && (selAlertRow ? (
+                <>
+                  <span className="hc-alerton"><Bell size={13} /> {selAlertRow.kind === 'close_beyond' ? `${selAlertRow.tf}-close` : 'Kruisen'}{selAlertRow.zone_dir ? ` · ${selAlertRow.zone_dir === 'long' ? 'Long' : 'Short'} ${selAlertRow.zone_tf}` : ''}</span>
                   <button type="button" onClick={() => removeAlert(selAlertRow)}><BellOff size={13} /> Alert uit</button>
                 </>
               ) : (
@@ -640,7 +668,7 @@ export default function ChartView({ live, riskBase = 5000, riskPct = 1, window: 
                   <button type="button" onClick={() => makeAlert('close_beyond', 'H4')}>H4-close</button>
                 </>
               ))}
-              {!isAlertSel && <button type="button" className="danger" onClick={removeSelected}><Trash2 size={13} /> Verwijderen</button>}
+              {!isAlertSel && !ask && <button type="button" className="danger" onClick={removeSelected}><Trash2 size={13} /> Verwijderen</button>}
               <button type="button" onClick={() => setSel(null)} aria-label="Sluiten"><X size={13} /></button>
             </div>
           )}

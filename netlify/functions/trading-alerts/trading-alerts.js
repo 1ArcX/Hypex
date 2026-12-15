@@ -12,6 +12,11 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 const STALE_MS = 30 * 60 * 1000 // ouder dan 30 min = niet meer sturen (een oude prijsalert is misleidend), wel afsluiten
 const STICKY = new Set(['price', 'news', 'offline']) // blijft staan tot je hem wegtikt
 
+async function askDecision(eventId) {
+  const { data, error } = await supabase.from('decisions').select('duplicate_of, choice').eq('alert_event_id', eventId).maybeSingle()
+  return !error && !!data && data.duplicate_of == null && data.choice == null
+}
+
 async function run() {
   const { data: due, error } = await supabase.from('trading_alert_events').select('*').is('sent_at', null).order('id').limit(30)
   if (error) { console.error('[trading-alerts]', error.message); return { statusCode: 500 } }
@@ -26,15 +31,18 @@ async function run() {
     if (!mine.has(a.id)) continue
     if (Date.now() - new Date(a.created_at).getTime() > STALE_MS) continue
     subsByUser[a.user_id] ||= (await supabase.from('push_subscriptions').select('id, subscription').eq('user_id', a.user_id)).data || []
+    // Prijsalert met een open beslissing (add_trading_decisions.sql) → melding opent /beslissing/<id>; zelfde idee vandaag = niet opnieuw vragen
+    const ask = a.kind === 'price' ? await askDecision(a.id) : false
     for (const sub of subsByUser[a.user_id]) {
       try {
         await webpush.sendNotification(sub.subscription, JSON.stringify({
           title: a.title,
-          body: a.body,
+          body: ask ? `${a.body}\nTik om je beslissing vast te leggen` : a.body,
           tag: a.kind === 'price' ? `trade-${a.alert_id || a.id}` : `trade-${a.kind}`,
           renotify: true,
           sticky: STICKY.has(a.kind),
-          url: '/?page=trading&tab=alerts',
+          url: ask ? `/beslissing/${a.id}` : '/?page=trading&tab=alerts',
+          ...(ask ? { actions: [{ action: 'take', title: 'Neem' }, { action: 'pass', title: 'Pass' }] } : {}),
         }), { urgency: 'high', TTL: 15 * 60 })
       } catch (e) {
         console.error('[trading-alerts] push', sub.id, e.statusCode, e.message)

@@ -8,9 +8,8 @@ export const WATCH = ['DXY', 'EURUSD', 'GBPUSD', 'EURGBP', 'XAUUSD', 'NAS100']
 export const ALERT_TFS = ['M15', 'M30', 'H1', 'H4', 'D']
 export const ONLINE_MS = 2 * 60 * 1000
 
-export const digits = (s) => (s === 'DXY' || /JPY/.test(s) ? 3 : s === 'XAUUSD' || s === 'NAS100' ? 2 : 5)
-export const fmtPrice = (s, v) => (v == null || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(digits(s)))
-export const symbolLabel = (s) => (s === 'DXY' ? 'DXY (berekend)' : s)
+import { fmtPrice } from './price'
+export { digits, fmtPrice, symbolLabel } from './price'
 
 export function alertLabel(a) {
   const lvl = fmtPrice(a.symbol, a.level)

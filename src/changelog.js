@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 110,
+    date: '2026-12-15',
+    title: 'Trading: beslissingen bij alerts',
+    items: [
+      { area: 'app', text: 'Maak je van een getekende zone of lijn een alert, dan kies je één keer de richting (Long/Short) en de timeframe van de zone. Zones kunnen nu ook een alert worden.' },
+      { area: 'app', text: 'Vuurt de alert, tik dan op de melding: je kiest Neem of Pass (meteen vastgelegd en vergrendeld) en daarna hoe zeker je bent, 1 tot 5. Na 60 minuten kan het niet meer: dan staat het als "geen antwoord". Op Android staan Neem en Pass ook als knoppen in de melding.' },
+      { area: 'app', text: 'Nieuwe tab Trading → Beslissingen: alles wat je vastlegde, tellingen per week en een CSV-export. Vuurt dezelfde zone binnen 24 uur opnieuw, dan vraagt Hypex het niet nog eens.' },
+    ],
+  },
+  {
     id: 108,
     date: '2026-12-14',
     title: 'Geld: ING Wrapped',

@@ -38,13 +38,17 @@ self.addEventListener('push', e => {
       renotify:          !!data.renotify,
       requireInteraction: !!data.sticky,
       data:              { url: data.url || '/' },
+      // Knoppen in de melding (Android Chrome); iPhone toont ze niet, daar opent een tik de pagina
+      ...(Array.isArray(data.actions) ? { actions: data.actions } : {}),
     })
   )
 })
 
 self.addEventListener('notificationclick', e => {
   e.notification.close()
-  const target = e.notification.data?.url || '/'
+  const base = e.notification.data?.url || '/'
+  // Neem/Pass-knop → beslissingspagina met die keuze voorgeselecteerd (zekerheid kies je daar)
+  const target = e.action && /^\/beslissing\//.test(base) ? `${base}?keuze=${encodeURIComponent(e.action)}` : base
   e.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       // Open venster: focussen en de app laten navigeren (?page=… → App.jsx luistert naar 'hypex-navigate')
