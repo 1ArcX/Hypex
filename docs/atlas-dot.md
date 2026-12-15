@@ -8,6 +8,18 @@ Dot gebruikt dezelfde 90 Hypex-functies als Claude. Beide werken met dezelfde ge
 
 Geef alleen je eigen account toegang. Met atlas.full kan ChatGPT gegevens lezen, toevoegen, wijzigen en verwijderen. Een koppeling geldt 30 dagen vanaf toestemming. Voor eerder intrekken open je https://atlas-dot--hypexdash.netlify.app/atlas/connect met hetzelfde account en kies je **Toegang intrekken**. Ontkoppel ook de plugin in ChatGPT. Eerder gedeelde gegevens kunnen in gesprekken en geheugen achterblijven. De oude dagproef verloopt afzonderlijk na 24 uur.
 
+## Diagnose en gedrag in versie 1.1
+
+De eerste uitgebreide Dot-versie gaf bij `initialize` 490 tekens mee. De Claude-versie leverde 8.872 tekens. In `atlasApi.run` verving Dot bovendien de volledige persona van `get_context` door dezelfde korte instructie. De briefing had dus wel de planning, maar miste de regels voor prioriteit, actuele tijd, afgewezen voorstellen en motivatie. De planner vroeg ook bij expliciete kleine opdrachten opnieuw toestemming.
+
+De [MCP-specificatie in de officiële SDK](https://kotlin.sdk.modelcontextprotocol.io/kotlin-sdk-core/io.modelcontextprotocol.kotlin.sdk.types/-initialize-result/index.html) laat het aan de client over om serverinstructies aan het model te geven. Er is geen bevestiging dat Dot ze iedere beurt ontvangt. [OpenAI beschrijft wel hoe metadata de toolkeuze beïnvloedt](https://developers.openai.com/plugins/guides/optimize-metadata). Daarom geeft [guidance.js](../netlify/functions/atlas-dot/guidance.js) de zes regels door bij het starten en in de briefing zelf. De instructies van de afzonderlijke onderdelen komen uit de bestaande Claude-connector. Beschrijvingen benoemen wanneer een tool past en welk alternatief er is.
+
+De 92 afzonderlijke tools hebben al eigen invoerschema’s. Er was geen bewijs dat het aantal op zichzelf verkeerde keuzes veroorzaakte. De simulatie controleert onder meer dat `log_food` het veld `template` accepteert en een bedacht veld `meal` afwijst vóór uitvoering. Deze test meet de interface, niet de keuzes van het model. De korte daglijst bevat geen ids. Gebruik voor planning met markeringen `get_today` en voor vrije blokken `find_free_time`.
+
+Bij spraak hoeft Dot niet verplicht “Oké” te zeggen. Ondertitels via `say`, `speak_s` en `steps` blijven optioneel. Een expliciete gewone uitgave mag direct worden genoteerd. Bij andere financiële wijzigingen, verwijderen en overschrijven vraagt Atlas eerst akkoord. Dit zijn gedragsregels voor het model, geen extra technische blokkades.
+
+Na een update kies je bij de plugin **Atlas voor Hypex** in Settings de knop **Refresh tools** om de beschrijvingen bij te werken. Gebruik de [15 gesprekstests](atlas-dot-eval.md) om het gedrag in tekst en spraak te beoordelen. Een begroeting in een nieuw gesprek is de belangrijkste controle op automatische toolkeuze.
+
 ## Koppelen en testen
 
 1. Open op desktop ChatGPT → Plugins → + → Add custom MCP server. Gebruik https://atlas-dot--hypexdash.netlify.app/mcp/atlas met OAuth, CIMD, PKCE en de scope atlas.full.

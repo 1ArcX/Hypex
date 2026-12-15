@@ -6,6 +6,76 @@ process.env.SUPABASE_SERVICE_KEY = 'test'
 const { atlasApi, rpc } = require('../netlify/functions/atlas-dot/mcp')
 const connector = require('../netlify/functions/geld-mcp/geld-mcp')._internal
 const { route } = require('../netlify/functions/atlas-dot/server')
+const atlas = require('../netlify/functions/geld-mcp/atlas')
+
+function dotSession(callTool) {
+  const api = atlasApi('fixture', { ...connector, userId: async () => 'fixture', callTool })
+  return (method, name, args = {}) => rpc({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }, api)
+}
+
+test('Dot initialiseert met alle zes regels, de persona en de zes vakgebieden', async () => {
+  const { result: { instructions } } = await dotSession()('initialize')
+  assert.deepEqual(instructions.match(/REGEL \d/g), [1, 2, 3, 4, 5, 6].map(n => 'REGEL ' + n))
+  for (const phrase of ['get_context', 'topassistent', 'set_situation', 'motivatie_vandaag', 'nu.tijd', 'end_session',
+    'update_feed_event', 'hypex_show', 'get_focus_overview', 'get_recap', 'calc_lots', 'log_food', 'fill_recurring_income',
+    'geen ontvangst', 'Geen betalingen', 'trades voor hem kiezen']) assert.ok(instructions.includes(phrase), phrase)
+  assert.doesNotMatch(instructions, /Oké\.|hypex_show als eerste|altijd eerst bevestiging voordat je iets aanmaakt/i)
+})
+
+test('Een briefing behoudt de bronpersona, het tijdstip, de situatie en het geheugen', async () => {
+  const briefing = { atlas: atlas.PERSONA + ' Uniek testkenmerk.', nu: { tijd: 'dinsdag 2026-12-15 09:00' },
+    situatie: { nu: 'fiets', afgewezen: ['scherm'] }, onthouden: [{ text: 'testvoorkeur' }], komende_dagen: [] }
+  const send = dotSession(async () => briefing)
+  const { result } = await send('tools/call', 'get_context')
+  const { atlas: text, ...facts } = JSON.parse(result.content[0].text)
+  const { atlas: source, ...original } = briefing
+  assert.deepEqual(facts, original)
+  assert.match(source, /Oké\./)
+  assert.match(text, /Uniek testkenmerk/)
+  assert.match(text, /Praat als een vriend/)
+  assert.match(text, /set_situation/)
+  assert.match(text, /geen ontvangst/)
+  assert.doesNotMatch(text, /Oké\./)
+})
+
+test('De toolkeuze blijft begrijpelijk zonder initialize en alle invoervelden blijven gelijk', async () => {
+  const { result: { tools } } = await dotSession()('tools/list')
+  const byName = new Map(tools.map(t => [t.name, t]))
+  const rules = {
+    get_context: /elk gesprek.*get_context.*pauze.*nu.tijd.*signalen/,
+    get_today: /Controleer.*vrij.*now.*find_free_time/,
+    hypex_show: /één hypex_show.*ids van alle.*geen ontvangst/,
+    find_free_time: /reistijd.*duration_minutes/,
+    log_food: /shake.*ÉÉN aanroep.*zonder bevestiging/,
+    add_expense: /direct.*amount.*category.*bevestiging/,
+    complete_task: /direct.*id.*succes/,
+    update_task: /Verplaats.*direct.*find_free_time/,
+    get_recap: /voorzet.*bevestigen/,
+    get_trading: /Geen handelsadvies/,
+    delete_task: /eerst expliciete bevestiging/,
+  }
+  for (const [name, rule] of Object.entries(rules)) assert.match(byName.get(name).description, rule)
+  const shape = schema => JSON.parse(JSON.stringify(schema, (k, v) => k === 'description' && typeof v === 'string' ? undefined : v))
+  for (const t of connector.TOOLS) assert.deepEqual(shape(byName.get(t.name).inputSchema), shape(t.inputSchema))
+  assert.doesNotMatch(JSON.stringify(byName.get('hypex_show')), /in plaats van ids|woord voor woord/)
+})
+
+test('Simulatie van een shake en een Live-signaal zonder uitspraak over ontvangst', async () => {
+  const calls = []
+  const send = dotSession(async (name, args) => {
+    calls.push([name, args])
+    return name === 'log_food' ? { kcal: 400 } : { ok: true, nu: 'Spreek nu je say-tekst één keer uit.' }
+  })
+  const shake = await send('tools/call', 'log_food', { template: 'Shake' })
+  assert.equal(toolOutput(shake).kcal, 400)
+  const live = await send('tools/call', 'hypex_show', { view: 'voeding' })
+  assert.equal(toolOutput(live).ok, true)
+  assert.match(toolOutput(live).ontvangst, /Niet bevestigd/)
+  assert.equal(toolOutput(live).nu, undefined)
+  assert.equal((await send('tools/call', 'log_food', { meal: 'shake' })).error.code, -32602)
+  assert.deepEqual(calls, [['log_food', { template: 'Shake' }], ['hypex_show', { view: 'voeding' }]])
+  function toolOutput(response) { return JSON.parse(response.result.content[0].text) }
+})
 
 // Vastgelegd vóór de Dot-aanpassing. Hash de exacte JSON-bytes, inclusief volgorde.
 for (const [voice, instructions, tools] of [

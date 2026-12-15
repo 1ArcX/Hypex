@@ -177,7 +177,7 @@ function AtlasIsland({ onClose }) {
   }, [expanded])
 
   const statusText = status === 'error' ? 'Geen live-kanaal' : status === 'connecting' ? 'Verbinden…' : status === 'off' ? 'Offline'
-    : action ? 'Voert uit…' : speaking ? 'Antwoord via Claude' : topic.title || 'Verbonden'
+    : action ? 'Voert uit…' : speaking ? 'Atlas antwoordt' : topic.title || 'Verbonden'
   const place = !desktop ? 'mobile' : nav.autoHide ? 'free' : nav.position === 'top' ? 'top' : 'side'
   const empty = !topic.title && !topic.points.length && !subs.length && !log.length
 
@@ -209,7 +209,7 @@ function AtlasIsland({ onClose }) {
             <div className="ah-drawer-inner">
               <div className="ah-body">
                 <div className="ah-top-row">
-                  <span className="ah-badge"><span className={`ah-badge-dot${status === 'connected' ? '' : ' is-off'}`} /> CLAUDE MCP · {status === 'connected' ? 'LIVE' : status === 'error' ? 'GEEN KANAAL' : 'VERBINDEN'}</span>
+                  <span className="ah-badge"><span className={`ah-badge-dot${status === 'connected' ? '' : ' is-off'}`} /> ATLAS MCP · {status === 'connected' ? 'LIVE' : status === 'error' ? 'GEEN KANAAL' : 'VERBINDEN'}</span>
                   <div className="ah-actions">
                     <button type="button" className="ah-btn" onClick={() => useLiveStore.getState().setTopic({ clear: true })} title="Wissen" aria-label="Paneel wissen"><RotateCcw size={11} /></button>
                     <button type="button" className="ah-btn" onClick={onClose} title="Live-modus uit (Ctrl + J)" aria-label="Live-modus uit"><X size={11} /></button>
@@ -219,7 +219,7 @@ function AtlasIsland({ onClose }) {
                 {status === 'error' && <p className="ah-warn">Geen verbinding met het live-kanaal. Draai eenmalig de migratie <code>add_hypex_live.sql</code> in Supabase.</p>}
 
                 {empty ? (
-                  <p className="ah-standby">Verbonden met Claude. Praat of typ in <strong>Claude</strong> — Hypex navigeert, markeert en vat live mee samen.</p>
+                  <p className="ah-standby">Praat of typ in <strong>ChatGPT Dot of Claude</strong>. Vraag Atlas om je agenda te openen of een taak uit te lichten.</p>
                 ) : (
                   <>
                     {(topic.title || topic.points.length > 0) && (

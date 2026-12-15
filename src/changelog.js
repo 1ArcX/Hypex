@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 109,
+    date: '2026-12-15',
+    title: 'Atlas in ChatGPT Dot',
+    items: [
+      { area: 'app', text: 'Atlas gebruikt je briefing, geheugen en actuele planning om met één concrete prioriteit te beginnen.' },
+      { area: 'app', text: 'Atlas houdt rekening met reistijd en met wat je onderweg kunt doen. Bij een dagrecap doet hij per vraag een voorstel op basis van je gegevens.' },
+      { area: 'app', text: 'Je kunt Hypex Live bedienen via Dot en Claude. Een verzonden schermopdracht zegt nog niet of je app die heeft ontvangen.' },
+    ],
+  },
+  {
     id: 108,
     date: '2026-12-14',
     title: 'Geld: ING Wrapped',
