@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
+import AtlasConnect from './components/AtlasConnect'
 import AuthPage from './components/AuthPage'
 import ItemModal from './components/ItemModal'
 import TaskDetailModal from './components/TaskDetailModal'
@@ -995,6 +996,8 @@ export default function App() {
       <AuthPage />
     </div>
   )
+
+  if (window.location.pathname === '/atlas/connect') return <AtlasConnect session={session} />
 
   const displayName = userProfile?.full_name || user?.email?.split('@')[0] || 'Student'
 

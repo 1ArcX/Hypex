@@ -50,6 +50,37 @@
   status = 200
   force = true
 
+[[headers]]
+  for = "/atlas/connect"
+  [headers.values]
+    Content-Security-Policy = "frame-ancestors 'none'"
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "no-store"
+
+[[redirects]]
+  from = "/.well-known/oauth-protected-resource/mcp/atlas"
+  to = "/.netlify/functions/atlas-dot"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/.well-known/oauth-authorization-server"
+  to = "/.netlify/functions/atlas-dot"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/atlas/oauth/*"
+  to = "/.netlify/functions/atlas-dot"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mcp/atlas"
+  to = "/.netlify/functions/atlas-dot"
+  status = 200
+  force = true
+
 # Hypex-connector voor Claude (agenda, werkuren, taken, notities + geld): /mcp/hypex/<GELD_MCP_TOKEN>
 [[redirects]]
   from = "/mcp/hypex/*"

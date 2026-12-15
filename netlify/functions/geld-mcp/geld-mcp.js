@@ -818,4 +818,4 @@ exports.handler = async (event) => {
 }
 
 // Voor tests + Hypex Jarvis (hergebruik van alle tools, instructies en compacte output)
-exports._internal = { overview, callTool, handleMessage, TOOLS: ALL_TOOLS, INSTRUCTIONS, compactOut, VOICE }
+exports._internal = { overview, callTool, userId, handleMessage, TOOLS: ALL_TOOLS, INSTRUCTIONS, compactOut, VOICE }
