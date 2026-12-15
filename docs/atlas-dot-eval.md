@@ -1,5 +1,13 @@
 # Atlas in Dot testen
 
+## Liveproef met scenario 1
+
+Na **Refresh tools** kreeg “Hoi” in de bestaande Dot-chat alleen “Hoi!” terug. Nadat de voorkeur in die chat expliciet was uitgelegd, leverde dezelfde begroeting één actuele prioriteit op, de uitgavencheck voor de avond. Dot meldde dat het opslaan als vaste Dot-voorkeur niet was gelukt. Atlas meldde vervolgens wel succes voor opslaan via `remember` en teruglezen via `get_context`. De toolvolgorde bij de begroeting was niet zichtbaar.
+
+Het gedeelde geheugen is pas beschikbaar nadat de briefing is opgehaald. Test daarom ook na een echte pauze en in een nieuwe oproep, zonder eerst uitleg te geven. De tweede begroeting bewijst alleen dat het binnen de lopende tekstchat lukte.
+
+## Scenario’s
+
 Gebruik de plugin **Atlas voor Hypex**. Zet Hypex Live aan met Ctrl + J en houd de app zichtbaar. Speel de zinnen zonder toolnamen na. De tijden, namen en aantallen hieronder zijn fictief. Een goed antwoord volgt de werkelijke gegevens. Beoordeel de volgorde, de feiten en wat Hypex daadwerkelijk laat zien. Kijk waar mogelijk in de activiteit van Dot. Zonder zicht op de aanroepen blijft de volgorde onbevestigd.
 
 Bij elk nieuw gesprek en na een pauze komt eerst `get_context`. In een lopend gesprek hoeft die stap alleen opnieuw bij verouderde context. Vraag bij een ambigu doel door. Voor een schermactie geldt hooguit één `hypex_show` per antwoord, met alle besproken ids. Bij spraak zijn ondertiteling en het uitlichten van de genoemde woorden optioneel. Sla de schermactie over als Fachri geen scherm gebruikt.
