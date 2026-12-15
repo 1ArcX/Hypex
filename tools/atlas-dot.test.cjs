@@ -8,10 +8,18 @@ const connector = require('../netlify/functions/geld-mcp/geld-mcp')._internal
 const { route } = require('../netlify/functions/atlas-dot/server')
 const atlas = require('../netlify/functions/geld-mcp/atlas')
 
-function dotSession(callTool) {
-  const api = atlasApi('fixture', { ...connector, userId: async () => 'fixture', callTool })
+const { _t: dotInternals } = require('../netlify/functions/atlas-dot/mcp')
+// Geheugen voor herhaalde boekingen, zoals Netlify Blobs in server.js
+function memoryStore() {
+  const map = new Map()
+  return { map, get: async k => map.get(k) ?? null, set: async (k, v) => { map.set(k, v) }, delete: async k => { map.delete(k) } }
+}
+function dotSession(callTool, { recent = memoryStore(), dot = { plan: async () => ({}), situation: async () => null } } = {}) {
+  dotInternals.contexts.clear()
+  const api = atlasApi('fixture', { ...connector, userId: async () => 'fixture', callTool, dot }, { recent })
   return (method, name, args = {}) => rpc({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }, api)
 }
+const output = response => JSON.parse(response.result.content[0].text)
 
 test('Dot initialiseert met alle zes regels, de persona en de zes vakgebieden', async () => {
   const { result: { instructions } } = await dotSession()('initialize')
@@ -42,10 +50,13 @@ test('De toolkeuze blijft begrijpelijk zonder initialize en alle invoervelden bl
   const { result: { tools } } = await dotSession()('tools/list')
   const byName = new Map(tools.map(t => [t.name, t]))
   const rules = {
-    get_context: /elk gesprek.*get_context.*pauze.*nu.tijd.*signalen/,
+    get_context: /get_context.*hoi.*pauze.*nu.tijd.*signalen.*veld.*concrete vraag.*meteen.*niet opnieuw/,
+    atlas_plan: /twee uur.*reistijd.*pauze.*alternatief.*Boekt niets/,
+    remember: /blijvende.*set_situation/,
     get_today: /Controleer.*vrij.*now.*find_free_time/,
     hypex_show: /één hypex_show.*ids van alle.*geen ontvangst/,
-    find_free_time: /reistijd.*duration_minutes/,
+    find_free_time: /reistijd.*atlas_plan.*duration_minutes/,
+    set_situation: /voorbij.*nieuwe situatie/,
     log_food: /shake.*ÉÉN aanroep.*zonder bevestiging/,
     add_expense: /direct.*amount.*category.*bevestiging/,
     complete_task: /direct.*id.*succes/,
@@ -57,6 +68,7 @@ test('De toolkeuze blijft begrijpelijk zonder initialize en alle invoervelden bl
   for (const [name, rule] of Object.entries(rules)) assert.match(byName.get(name).description, rule)
   const shape = schema => JSON.parse(JSON.stringify(schema, (k, v) => k === 'description' && typeof v === 'string' ? undefined : v))
   for (const t of connector.TOOLS) assert.deepEqual(shape(byName.get(t.name).inputSchema), shape(t.inputSchema))
+  assert.deepEqual(byName.get('atlas_plan').inputSchema.required, ['duration_minutes'])
   assert.doesNotMatch(JSON.stringify(byName.get('hypex_show')), /in plaats van ids|woord voor woord/)
 })
 
@@ -154,14 +166,14 @@ function fixture() {
 
 test('Alle Claude-tools zijn beschikbaar met de nieuwe toestemming en de juiste gebruiker', async () => {
   const calls = []
-  const backend = { ...connector, userId: async () => 'owner', callTool: async (name, args) => {
+  const backend = { ...connector, userId: async () => 'owner', dot: { plan: async () => ({}), situation: async () => null }, callTool: async (name, args) => {
     calls.push(name)
     return { ok: true, args }
   } }
   const api = atlasApi('owner', backend)
   const msg = (name, args) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
   const { result } = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, api)
-  assert.equal(result.tools.length, connector.TOOLS.length + 2)
+  assert.equal(result.tools.length, connector.TOOLS.length + 3)
   assert.equal(new Set(result.tools.map(t => t.name)).size, result.tools.length)
   for (const tool of result.tools) assert.deepEqual(tool.securitySchemes[0].scopes, ['atlas.full'])
   for (const name of ['get_context', 'get_today', 'list_reminders', 'get_overview', 'get_trading', 'get_nutrition', 'list_notes']) {
@@ -262,4 +274,221 @@ test('De bestaande Hypex-planner verwerkt kalender en taken voor de juiste gebru
   assert.match(text, /Les/)
   assert.match(text, /Huiswerk/)
   assert.doesNotMatch(text, /privé/)
+})
+
+// ── Fictieve database: echte planner- en Atlas-code, geen echte gegevens ─────────
+function fakeDb(tables = {}, fail = {}) {
+  let seq = 0
+  const db = { tables, fail, from: name => query(name) }
+  function query(name) {
+    const q = { filters: [], op: 'select', head: false, one: null, returning: false }
+    const rows = () => (tables[name] ||= [])
+    const chain = new Proxy(q, { get(target, key) {
+      if (key === 'then') return (res, rej) => Promise.resolve(run()).then(res, rej)
+      if (key === 'eq') return (k, v) => { q.filters.push(r => r[k] === v); return chain }
+      if (key === 'in') return (k, vs) => { q.filters.push(r => vs.includes(r[k])); return chain }
+      if (key === 'select') return (_, o) => { if (o?.head) q.head = true; q.returning = true; return chain }
+      if (key === 'insert') return row => { q.op = 'insert'; q.payload = row; return chain }
+      if (key === 'upsert') return (row, o) => { q.op = 'upsert'; q.payload = row; q.key = o?.onConflict || 'id'; return chain }
+      if (key === 'update') return p => { q.op = 'update'; q.payload = p; return chain }
+      if (key === 'delete') return () => { q.op = 'delete'; return chain }
+      if (key === 'maybeSingle' || key === 'single') return () => { q.one = key; return chain }
+      if (key === 'range') return (a, b) => { q.range = [a, b + 1]; return chain }
+      return () => chain // order, limit, range, gte, lte, lt, or, ilike, is, not: filtert de code zelf
+    } })
+    function run() {
+      if (fail[name]) return { data: null, error: { message: 'verbinding verbroken' } }
+      const match = r => q.filters.every(f => f(r))
+      const now = new Date().toISOString()
+      let data
+      if (q.op === 'insert') { data = [].concat(q.payload).map(r => ({ id: 'id' + ++seq, created_at: now, updated_at: now, ...r })); rows().push(...data) }
+      else if (q.op === 'upsert') {
+        data = [].concat(q.payload).map(r => {
+          const old = rows().find(x => q.key.split(',').every(k => x[k.trim()] === r[k.trim()]))
+          if (old) return Object.assign(old, r)
+          const row = { id: 'id' + ++seq, created_at: now, ...r }
+          rows().push(row)
+          return row
+        })
+      } else if (q.op === 'update') data = rows().filter(match).map(r => Object.assign(r, q.payload))
+      else if (q.op === 'delete') { data = rows().filter(match); tables[name] = rows().filter(r => !match(r)) }
+      else data = rows().filter(match)
+      if (q.range) data = data.slice(...q.range)
+      if (q.head) return { data: null, count: data.length, error: null }
+      if (q.one) data = data[0] ?? null
+      return { data, error: null }
+    }
+    return chain
+  }
+  return db
+}
+
+const planner = require('../netlify/functions/geld-mcp/planner')
+const H = planner.helpers
+const D1 = H.addDays(H.todayLocal(), 1), D2 = H.addDays(D1, 1), D3 = H.addDays(D2, 1)
+const event = (title, day, start, end, extra = {}, endDay = day) => ({ id: title, user_id: 'u1', title,
+  start_time: H.toUTC(day, start).toISOString(), end_time: H.toUTC(endDay, end).toISOString(), ...extra })
+// Fictieve week: volle dag met reistijd en korte lunchpauze (D1), losse afspraak + nachtdienst over middernacht (D2)
+function plannerDb(fail) {
+  return fakeDb({
+    calendar_events: [
+      event('College A', D1, '09:00', '12:00', { travel_before: 30 }),
+      event('College B', D1, '12:45', '15:00'),
+      event('Werk', D1, '16:30', '22:30', { travel_before: 20 }),
+      event('Tandarts', D2, '10:00', '11:00'),
+      event('Nachtdienst', D2, '20:00', '02:00', { travel_before: 30 }, D3),
+    ],
+    tasks: [{ id: 't1', user_id: 'u1', title: 'Shake en douchen', date: D1, time: '08:00', duration_minutes: 30, completed: false }],
+  }, fail)
+}
+
+test('Planning: volle dag met reistijd en korte lunch geeft geen verzonnen blok maar een gecontroleerd alternatief', async () => {
+  const r = await planner.planBlock(plannerDb(), 'u1', { duration_minutes: 120, date: D1 })
+  assert.equal(r.voorstel, undefined)
+  assert.match(r.past_niet, /120 min/)
+  const d1 = r.gecontroleerd.find(d => d.date === D1)
+  assert.equal(d1.past, false)
+  assert.ok(d1.bezet.some(b => b.startsWith('08:30–12:00 College A') && b.includes('reistijd')), d1.bezet.join(' | '))
+  assert.ok(d1.bezet.some(b => b.startsWith('16:10–22:30 Werk')))
+  assert.ok(d1.te_kort.some(g => g.startsWith('12:00–12:45 (45 min')), d1.te_kort.join(' | '))
+  // Alternatief op een andere, ook gecontroleerde dag: na de tandarts plus pauze, ruim voor het vertrek naar de nachtdienst
+  assert.deepEqual([r.alternatief.date, r.alternatief.from, r.alternatief.to], [D2, '11:15', '13:15'])
+  assert.match(r.alternatief.na, /Tandarts \(tot 11:00\)/)
+  assert.equal(r.gecontroleerd.find(d => d.date === D2).past, true)
+  assert.ok(r.gecontroleerd.find(d => d.date === D2).te_kort.some(g => g.startsWith('08:00–10:00')))
+})
+
+test('Planning: voorstel en alternatief liggen op verschillende dagen, ook rond middernacht', async () => {
+  const r = await planner.planBlock(plannerDb(), 'u1', { duration_minutes: 120, date: D1, to: D2 })
+  assert.deepEqual([r.voorstel.date, r.voorstel.from], [D2, '11:15'])
+  assert.equal(r.alternatief.date, D3)
+  assert.equal(r.alternatief.from, '08:00')
+  // Avond vóór de nachtdienst: vertrek 19:30 telt mee
+  const evening = await planner.planBlock(plannerDb(), 'u1', { duration_minutes: 120, date: D2, daypart: 'avond' })
+  assert.deepEqual([evening.voorstel.from, evening.voorstel.to], ['17:00', '19:00'])
+  assert.match(evening.voorstel.voor, /Nachtdienst \(vanaf 19:30, incl\. reistijd\)/)
+  // De staart van de nachtdienst na middernacht blokkeert de volgende ochtend
+  const night = await planner.planBlock(plannerDb(), 'u1', { duration_minutes: 60, date: D3, not_before: '00:00', not_after: '06:00' })
+  assert.deepEqual([night.voorstel.from, night.voorstel.to], ['02:15', '03:15'])
+  assert.match(night.voorstel.na, /Nachtdienst \(tot 02:00\)/)
+})
+
+test('Planning: ontbrekende agenda geeft een fout en nooit een vrije dag', async () => {
+  await assert.rejects(planner.planBlock(plannerDb({ calendar_events: true }), 'u1', { duration_minutes: 60, date: D1 }), /Agenda niet geladen/)
+  await assert.rejects(planner.callTool(plannerDb({ calendar_events: true }), 'u1', 'find_free_time', { from: D1, to: D1 }), /Agenda niet geladen/)
+  const send = dotSession(null, { dot: { plan: args => planner.planBlock(plannerDb({ calendar_events: true }), 'u1', args), situation: async () => null } })
+  const res = await send('tools/call', 'atlas_plan', { duration_minutes: 120, date: D1 })
+  assert.equal(res.result.isError, true)
+  assert.match(res.result.content[0].text, /Agenda niet geladen.*verzin geen tijden/)
+  const ok = await dotSession(null, { dot: { plan: args => planner.planBlock(plannerDb(), 'u1', args), situation: async () => null } })('tools/call', 'atlas_plan', { duration_minutes: 120, date: D1 })
+  assert.equal(output(ok).alternatief.from, '11:15')
+  assert.match(output(ok).tijd_nu, /\d{2}:\d{2}/)
+})
+
+test('Briefing: een mislukte agenda wordt gemeld in plaats van als lege week', async () => {
+  const atlasMod = require('../netlify/functions/geld-mcp/atlas')
+  const good = await atlasMod.getContext(plannerDb(), 'u1', { light: true })
+  assert.ok(good.komende_dagen[1].agenda.some(x => x.includes('College A')))
+  assert.equal(good.agenda_fout, undefined)
+  const bad = await atlasMod.getContext(plannerDb({ calendar_events: true }), 'u1', { light: true })
+  assert.match(bad.agenda_fout, /niet worden opgehaald/)
+  assert.ok(bad.komende_dagen.every(d => d.agenda[0] === 'agenda niet opgehaald (onbekend)'))
+})
+
+test('Continuïteit: fiets, thuis, afwijzing en afscheid via de echte Atlas-code', async () => {
+  const atlasMod = require('../netlify/functions/geld-mcp/atlas')
+  const db = fakeDb()
+  const call = (name, args) => atlasMod.callTool(db, 'u1', name, args)
+  await call('set_situation', { situatie: 'op de fiets, geen scherm' })
+  assert.match(await atlasMod.situationLine(db, 'u1'), /op de fiets, geen scherm/)
+  await call('set_situation', { afgewezen: ['Focus school'] })
+  assert.match(await atlasMod.situationLine(db, 'u1'), /fiets.*NIET opnieuw voorstellen: Focus school/)
+  await call('set_situation', { situatie: 'thuis, scherm beschikbaar' })
+  const home = await atlasMod.situationLine(db, 'u1')
+  assert.doesNotMatch(home, /fiets/)
+  assert.match(home, /thuis.*Focus school/)
+  await call('remember', { text: 'Studeert het liefst in de ochtend', kind: 'fact', area: 'school' })
+  await call('remember', { text: 'Studeert het liefst in de ochtend', kind: 'fact', area: 'school' })
+  await call('end_session', { summary: 'Studieplan besproken. Volgende keer: toets inplannen.' })
+  assert.equal(await atlasMod.situationLine(db, 'u1'), null)
+  const next = await atlasMod.getContext(db, 'u1', { light: true })
+  assert.equal(next.situatie, undefined)
+  assert.deepEqual(next.onthouden.map(m => m.text), ['Studeert het liefst in de ochtend'])
+  assert.match(next.vorig_gesprek.samenvatting, /toets inplannen/)
+})
+
+test('Dot zet een tijdelijke situatie niet in het blijvende geheugen', async () => {
+  const calls = []
+  const send = dotSession(async (name, args) => { calls.push(args.text); return { remembered: { text: args.text } } })
+  for (const text of ['Zit nu op de fiets', 'Is vandaag moe', 'Onderweg naar huis']) assert.equal(output(await send('tools/call', 'remember', { text })).niet_onthouden, true)
+  await send('tools/call', 'remember', { text: 'Studeert graag in de ochtend' })
+  await send('tools/call', 'remember', { text: 'Na een avonddienst vaak moe', kind: 'pattern' })
+  assert.deepEqual(calls, ['Studeert graag in de ochtend', 'Na een avonddienst vaak moe'])
+})
+
+test('Herhaling na een time-out boekt een shake of uitgave niet dubbel', async () => {
+  const calls = []
+  let fail = false
+  const recent = memoryStore()
+  const send = dotSession(async (name, args) => {
+    calls.push(name)
+    if (fail) throw new Error('Netwerkfout')
+    return name === 'log_food' ? { logged: { id: 'f1', name: 'Shake', kcal: 400 } } : { added: { id: 'e1', amount: 12.5 } }
+  }, { recent })
+  const expense = { amount: 12.5, category: 'boodschappen', description: 'Jumbo' }
+  assert.equal(output(await send('tools/call', 'add_expense', expense)).added.id, 'e1')
+  const again = output(await send('tools/call', 'add_expense', { description: 'Jumbo', category: 'boodschappen', amount: 12.5 }))
+  assert.equal(again.al_uitgevoerd, true)
+  assert.equal(again.eerdere_uitkomst.added.id, 'e1')
+  await send('tools/call', 'log_food', { template: 'Shake' })
+  assert.equal(output(await send('tools/call', 'log_food', { template: 'Shake' })).al_uitgevoerd, true)
+  // Een bewuste tweede shake met een onderscheid gaat wel door
+  await send('tools/call', 'log_food', { template: 'Shake', time: '21:00' })
+  assert.deepEqual(calls, ['add_expense', 'log_food', 'log_food'])
+  // Een lopende boeking (nog bezig) geeft "onzeker" en wordt niet herhaald
+  const busyKey = [...recent.map.keys()][0]
+  recent.map.set(busyKey, { state: 'bezig', at: Date.now() })
+  assert.equal(output(await send('tools/call', 'add_expense', expense)).onzeker, true)
+  // Mislukt de boeking, dan geen succes en mag een nieuwe poging na controle wel
+  fail = true
+  const failed = await send('tools/call', 'add_expense', { ...expense, amount: 3 })
+  assert.equal(failed.result.isError, true)
+  assert.match(failed.result.content[0].text, /Netwerkfout.*niet zeker of er iets is opgeslagen.*meld geen succes/)
+  fail = false
+  assert.equal(output(await send('tools/call', 'add_expense', { ...expense, amount: 3 })).added.id, 'e1')
+  // Zonder werkende opslag gaat de boeking gewoon door
+  const broken = dotSession(async () => ({ added: { id: 'e2' } }), { recent: { get: async () => { throw new Error('x') }, set: async () => { throw new Error('x') }, delete: async () => {} } })
+  assert.equal(output(await broken('tools/call', 'add_expense', expense)).added.id, 'e2')
+})
+
+test('Briefing één keer per beurt, opnieuw na een wijziging, en situatie bij elke uitkomst', async () => {
+  let n = 0, situatie = null
+  const send = dotSession(async name => name === 'get_context' ? { atlas: atlas.PERSONA, nu: { tijd: 'x' }, n: ++n } : { done: true },
+    { dot: { plan: async () => ({}), situation: async () => situatie } })
+  assert.equal(output(await send('tools/call', 'get_context')).n, 1)
+  const twice = output(await send('tools/call', 'get_context'))
+  assert.equal(twice.n, 1)
+  assert.match(twice.herhaald, /al opgehaald/)
+  await send('tools/call', 'complete_task', { id: 'x' })
+  assert.equal(output(await send('tools/call', 'get_context')).n, 2)
+  situatie = 'Situatie (geldt de rest van het gesprek): op de fiets'
+  const after = output(await send('tools/call', 'get_today'))
+  assert.match(after.situatie, /op de fiets/)
+  assert.match(after.tijd_nu, /\d{2}:\d{2}/)
+  // Een leesfout zegt eerlijk dat er niets is opgehaald
+  const failing = dotSession(async () => { throw new Error('time-out') })
+  assert.match((await failing('tools/call', 'get_today')).result.content[0].text, /time-out.*verzin geen tijden/)
+})
+
+test('Claude en Dot zien dezelfde fictieve dag in de briefing', async () => {
+  const atlasMod = require('../netlify/functions/geld-mcp/atlas')
+  const claude = await atlasMod.getContext(plannerDb(), 'u1', { light: true })
+  const send = dotSession(async () => claude)
+  const { atlas: dotPersona, ...dotFacts } = output(await send('tools/call', 'get_context'))
+  const { atlas: claudePersona, ...claudeFacts } = claude
+  assert.deepEqual(dotFacts, claudeFacts)
+  assert.match(claudePersona, /zeg vóór een tool ALLEEN het woord "Oké\."/)
+  assert.doesNotMatch(dotPersona, /Oké\./)
+  assert.match(dotPersona, /concrete vraag beantwoord je meteen/)
+  assert.match(dotPersona, /atlas_plan/)
 })

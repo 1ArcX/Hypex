@@ -222,12 +222,15 @@ function eventOccursOn(ev, day, startDay, endDay) {
  */
 async function loadAgenda(sb, uid, types, from, to) {
   const fromT = toUTC(from).toISOString(), toT = toUTC(addDays(to, 1)).toISOString()
-  const { data: conns } = await sb.from('calendar_connections').select('*').eq('user_id', uid)
+  const { data: conns, error: connErr } = await sb.from('calendar_connections').select('*').eq('user_id', uid)
+  // Een fout mag nooit als lege (= vrije) agenda doorkomen
+  if (connErr) throw new Error('Agenda niet geladen: ' + connErr.message)
   const connMap = new Map((conns || []).map(c => [c.id, c]))
   const [own, ovs] = await Promise.all([
     sb.from('calendar_events').select('*').eq('user_id', uid).lt('start_time', toT).or(`recurrence.not.is.null,end_time.gte.${fromT}`).limit(3000),
     sb.from('external_event_overrides').select('*').eq('user_id', uid),
   ])
+  if (own.error) throw new Error('Agenda niet geladen: ' + own.error.message)
   const ext = []
   if (connMap.size) {
     for (let page = 0; page < 20; page++) {
@@ -442,14 +445,14 @@ function busyOnDay(day, agenda, tasks, includeTasks) {
     if (x.hidden || x.all_day) continue
     const s = +x.start - (x.travel_before || 0) * 60000, e = +x.end + (x.travel_after || 0) * 60000
     if (e <= lo || s >= hi) continue
-    busy.push({ s: Math.max(0, (s - lo) / 60000), e: Math.min(dayMin, (e - lo) / 60000), what: x.title })
+    busy.push({ s: Math.max(0, (s - lo) / 60000), e: Math.min(dayMin, (e - lo) / 60000), what: x.title, tb: x.travel_before || 0, ta: x.travel_after || 0 })
   }
   if (includeTasks) {
     for (const t of tasks) {
       const st = taskStart(t)
       if (!st || t.completed || !taskOnDay(t, day) || (t.recurrence && isDoneToday(t, day))) continue
       const s = hmToMin(st), e = t.end_time ? hmToMin(t.end_time) : s + (t.duration_minutes || 30)
-      busy.push({ s: Math.max(0, s - (t.travel_before || 0)), e: Math.min(dayMin, (e > s ? e : e + 1440) + (t.travel_after || 0)), what: t.title })
+      busy.push({ s: Math.max(0, s - (t.travel_before || 0)), e: Math.min(dayMin, (e > s ? e : e + 1440) + (t.travel_after || 0)), what: t.title, tb: t.travel_before || 0, ta: t.travel_after || 0 })
     }
   }
   return busy.sort((a, b) => a.s - b.s)
@@ -468,6 +471,72 @@ function freeSlots(day, agenda, tasks, { dayStart, dayEnd, duration, includeTask
   }
   if (end - cur >= duration) slots.push([cur, end])
   return slots.map(([s, e]) => ({ from: minToHM(s), to: minToHM(e), minutes: Math.round(e - s) }))
+}
+
+// ── Dot (atlas_plan): één gecontroleerd voorstel + alternatief ───────────────
+// Zelfde bezetting als find_free_time (agenda incl. reistijd, werk, taken met tijd), plus een pauze
+// rond bestaande items. Boekt niets.
+const PLAN_PARTS = { ochtend: ['08:00', '12:00'], middag: ['12:00', '17:00'], avond: ['17:00', '22:00'] }
+function fitsOnDay(day, agenda, tasks, { dayStart, dayEnd, duration, buffer }) {
+  const end = hmToMin(dayEnd)
+  let cur = hmToMin(dayStart)
+  if (day === todayLocal()) cur = Math.max(cur, Math.ceil(minOfDay(Date.now()) / 15) * 15)
+  const busy = busyOnDay(day, agenda, tasks, true)
+  const label = (b, side) => `${b.what} (${side === 'voor' ? 'tot ' + minToHM(Math.round(b.e)) : 'vanaf ' + minToHM(Math.round(b.s))}${(side === 'voor' ? b.ta : b.tb) ? ', incl. reistijd' : ''})`
+  const fits = [], short = []
+  let before = busy.find(b => b.s < cur && b.e >= cur) || null
+  for (const b of [...busy.filter(b => b.e > cur), null]) {
+    const gapEnd = b ? Math.min(b.s, end) : end
+    if (gapEnd > cur) {
+      const after = b && b.s < end ? b : null
+      const s = Math.ceil((cur + (before ? buffer : 0)) / 5) * 5, e = gapEnd - (after ? buffer : 0)
+      const ctx = { na: before ? label(before, 'voor') : null, voor: after ? label(after, 'na') : null }
+      if (e - s >= duration) fits.push({ date: day, weekday: WEEKDAYS[dow(day)], from: minToHM(s), to: minToHM(s + duration), ruimte_tot: minToHM(e), ...ctx })
+      else if (gapEnd - cur >= 15) short.push(`${minToHM(Math.round(cur))}–${minToHM(Math.round(gapEnd))} (${Math.round(gapEnd - cur)} min, te kort met ${buffer} min pauze)`)
+    }
+    if (!b || b.s >= end) break
+    if (b.e > cur) { cur = b.e; before = b }
+  }
+  const bezet = busy.filter(b => b.e > hmToMin(dayStart) && b.s < end).slice(0, 10)
+    .map(b => `${minToHM(Math.round(b.s))}–${b.e >= 1440 ? '24:00' : minToHM(Math.round(b.e))} ${b.what}${b.tb || b.ta ? ' (incl. reistijd)' : ''}`)
+  return { fits, short, bezet }
+}
+async function planBlock(sb, uid, args = {}) {
+  const today = todayLocal()
+  const duration = Math.round(Number(args.duration_minutes))
+  need(duration >= 15 && duration <= 600, 'duration_minutes moet tussen 15 en 600 liggen')
+  const from = optDate(args.date, 'date') || today
+  const to = optDate(args.to, 'to') || from
+  need(from >= today, 'date ligt in het verleden')
+  need(to >= from && daysBetween(from, to) <= 13, 'to moet op of na date liggen, max. 14 dagen')
+  const part = args.daypart ? PLAN_PARTS[args.daypart] : null
+  need(!args.daypart || part, 'daypart moet ochtend, middag of avond zijn')
+  const dayStart = optHM(args.not_before, 'not_before') || part?.[0] || '08:00'
+  const dayEnd = optHM(args.not_after, 'not_after') || part?.[1] || '22:00'
+  need(hmToMin(dayEnd) - hmToMin(dayStart) >= duration, 'Het tijdvenster is korter dan de gevraagde duur')
+  const buffer = args.buffer_minutes == null ? 15 : Math.max(0, Math.min(60, Math.round(Number(args.buffer_minutes)) || 0))
+  const until = addDays(to, 7) // alternatief: tot een week na de gevraagde periode
+  const types = await loadTypes(sb, uid)
+  const [agenda, tasks] = await Promise.all([loadAgenda(sb, uid, types, from, until), loadTasks(sb, uid)])
+  const opts = { dayStart, dayEnd, duration, buffer }
+  let voorstel = null, alternatief = null
+  const gecontroleerd = []
+  for (const day of dayList(from, until)) {
+    const r = fitsOnDay(day, agenda, tasks, opts)
+    const asked = day <= to
+    gecontroleerd.push({ date: day, weekday: WEEKDAYS[dow(day)], bezet: r.bezet.length ? r.bezet : ['niets'],
+      ...(r.short.length ? { te_kort: r.short } : {}), past: r.fits.length > 0 })
+    if (!voorstel && asked && r.fits.length) voorstel = r.fits[0]
+    else if (r.fits.length && (voorstel ? day !== voorstel.date : !asked)) alternatief = r.fits[0]
+    if (alternatief) break
+  }
+  return {
+    nu: `${WEEKDAYS[dow(today)]} ${today} ${localHM(Date.now())}`, gevraagd: { van: from, tot: to, minuten: duration, venster: `${dayStart}–${dayEnd}`, pauze_min: buffer },
+    ...(voorstel ? { voorstel } : { past_niet: `Geen blok van ${duration} min tussen ${from} en ${to} (${dayStart}–${dayEnd}, met ${buffer} min pauze rond andere items)` }),
+    ...(alternatief ? { alternatief } : {}),
+    gecontroleerd,
+    zo: 'Gecontroleerd tegen agenda, werk, reistijd en taken met tijd. Noem één voorstel (en zo nodig het alternatief) met de reden. Nog niets geboekt: pas na akkoord create_task of update_task met date, time en duration_minutes.',
+  }
 }
 
 // ── tool-definities ──────────────────────────────────────────────────────────
@@ -1181,6 +1250,6 @@ async function callTool(sb, uid, name, args = {}) {
   throw new Error(`Onbekende tool: ${name}`)
 }
 
-module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, _t: { toUTC, localStamp, sumHours, workShifts, loadAgenda, freeSlots, nextOcc, prevOcc },
+module.exports = { TOOLS, NAMES, INSTRUCTIONS, callTool, planBlock, _t: { toUTC, localStamp, sumHours, workShifts, loadAgenda, freeSlots, nextOcc, prevOcc },
   // gedeeld met study.js (Focus + Recap)
   helpers: { daySummary, taskOnDay, taskLast, routineDueOn, routineDoneOn, TZ, WEEKDAYS, pad, parts, localDay, localHM, todayLocal, toUTC, addDays, dow, isoDow, daysBetween, dayList, mondayOf, isDate, isHM, hmToMin, fmtHours, hours, need, optDate, optHM, loadTypes, loadAgenda, workShifts, sumHours, slimEvent } }

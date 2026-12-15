@@ -6,6 +6,16 @@
 
 export const RELEASES = [
   {
+    id: 111,
+    date: '2026-12-15',
+    title: 'Atlas in Dot: betrouwbaarder plannen en boeken',
+    items: [
+      { area: 'app', text: 'Vraag je Atlas in Dot wanneer iets past, dan krijg je één gecontroleerd voorstel met reistijd en een korte pauze rond je afspraken. Past het niet, dan noemt hij een gecontroleerd alternatief op een andere dag.' },
+      { area: 'app', text: 'Een shake of uitgave wordt niet dubbel geboekt als Dot een opdracht na een storing herhaalt. Lukt iets niet, dan zegt Atlas dat eerlijk en noemt hij geen verzonnen tijden.' },
+      { area: 'app', text: 'Bij een concrete eerste vraag antwoordt Atlas meteen. Zeg je dat je op de fiets zit, dan houdt hij daar rekening mee tot je meldt dat je thuis bent.' },
+    ],
+  },
+  {
     id: 109,
     date: '2026-12-15',
     title: 'Atlas in ChatGPT Dot',

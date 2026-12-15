@@ -26,6 +26,10 @@
 [functions."jarvis"]
   timeout = 26
 
+# Atlas in Dot: een avondbriefing synchroniseert eerst de bank
+[functions."atlas-dot"]
+  timeout = 26
+
 [[headers]]
   for = "/simacan-arrival.html"
   [headers.values]

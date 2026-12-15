@@ -28,7 +28,8 @@ const toml = read('netlify.toml')
 const start = toml.indexOf('[[headers]]', toml.indexOf('from = "/api/tv-pair"'))
 const stop = toml.indexOf('# Hypex-connector')
 if (start < 0 || stop < start || !toml.slice(start, stop).includes('/mcp/atlas')) throw new Error('Controleer de Netlify-routes.')
-write('netlify.toml', '[build]\n  publish = "dist"\n[functions]\n  directory = "functions"\n  node_bundler = "esbuild"\n' +
+// 26 s: een avondbriefing synchroniseert eerst de bank (max. 6 s); de standaard van 10 s is dan te krap
+write('netlify.toml', '[build]\n  publish = "dist"\n[functions]\n  directory = "functions"\n  node_bundler = "esbuild"\n[functions."atlas-dot"]\n  timeout = 26\n' +
   toml.slice(start, stop) + toml.slice(toml.lastIndexOf('[[redirects]]')))
 write('index.html', '<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Atlas · Hypex</title></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>')
 write('src/main.jsx', `import React, { useEffect, useState } from 'react'

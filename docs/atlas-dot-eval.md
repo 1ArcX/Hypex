@@ -1,35 +1,61 @@
 # Atlas in Dot testen
 
-## Liveproef met scenario 1
+## Wat al is waargenomen
 
-Na **Refresh tools** kreeg “Hoi” in de bestaande Dot-chat alleen “Hoi!” terug. Nadat de voorkeur in die chat expliciet was uitgelegd, leverde dezelfde begroeting één actuele prioriteit op, de uitgavencheck voor de avond. Dot meldde dat het opslaan als vaste Dot-voorkeur niet was gelukt. Atlas meldde vervolgens wel succes voor opslaan via `remember` en teruglezen via `get_context`. De toolvolgorde bij de begroeting was niet zichtbaar.
+**Liveproef 1 (vóór versie 1.2).**
+- Na **Refresh tools** kreeg “Hoi” in de bestaande Dot-chat alleen “Hoi!” terug.
+- Nadat de voorkeur in die chat expliciet was uitgelegd, gaf dezelfde begroeting één actuele prioriteit: de uitgavencheck voor de avond.
+- Dot meldde dat het opslaan als vaste Dot-voorkeur niet was gelukt. Atlas meldde wel succes voor `remember` en teruglezen via `get_context`.
+- De toolvolgorde was niet zichtbaar.
 
-Het gedeelde geheugen is pas beschikbaar nadat de briefing is opgehaald. Test daarom ook na een echte pauze en in een nieuwe oproep, zonder eerst uitleg te geven. De tweede begroeting bewijst alleen dat het binnen de lopende tekstchat lukte.
+**Liveproef 2 (na het opslaan van de startregel, dezelfde chat).**
+- “Hoi” gaf een voorstel voor een korte dagrecap.
+- “Wanneer kan ik morgen twee uur studeren? Plan nog niets in.” gaf training, lessen, werk en reistijd, een lespauze van 45 minuten en donderdag 14.45–16.45 als alternatief.
+- De aanroepen en de beschikbaarheid van donderdag zijn niet onafhankelijk gecontroleerd.
+- Gebruik deze tijden nooit als testverwachting. Een lespauze van 45 minuten is bovendien geen blok van twee uur. In versie 1.2 meldt `atlas_plan` zo’n gat als `te_kort`.
+
+**Versie 1.2 (15 dec 2026).**
+- Elk scenario hieronder heeft een geautomatiseerde proef in [atlas-dot.test.cjs](../tools/atlas-dot.test.cjs). Die gebruikt de echte planner- en Atlas-code op een fictieve week met een nagebootste database.
+- Zo’n proef bewijst wat Hypex teruggeeft en wat de adapter doet. Welke tool Dot zelf kiest, bewijst hij niet.
+- In de kolom **In Dot** staat wat in een echt Dot-gesprek is waargenomen. “Niet uitgevoerd” betekent dat die proef nog openstaat.
+- Spraaktests in Dot zijn nog niet uitgevoerd.
+
+## Zo speel je na
+
+- Gebruik de plugin **Atlas voor Hypex** na **Refresh tools**.
+- Zet Hypex Live aan met Ctrl + J en houd de app zichtbaar.
+- Zeg de zinnen zonder toolnamen. De tijden in de voorbeelden zijn fictief. Een goed antwoord volgt je echte gegevens.
+- Begin voor de proeven 1, 16 en 17 een **nieuw** gesprek. Doe er één na minstens tien minuten pauze en één als oproep.
+- Kijk waar mogelijk in de activiteit van Dot welke tools hij aanroept. Zonder dat zicht blijft de volgorde onbevestigd. Noteer dan “alleen antwoord zichtbaar”.
+- **Let op:** eten, uitgaven, afvinken, situatie en geheugen slaan echte gegevens op. Gebruik iets wat je toch wilde vastleggen, of verwijder het daarna. Herhaal een boeking bij twijfel niet. Je echte agenda, bank en journal blijven buiten de schrijfproeven.
 
 ## Scenario’s
 
-Gebruik de plugin **Atlas voor Hypex**. Zet Hypex Live aan met Ctrl + J en houd de app zichtbaar. Speel de zinnen zonder toolnamen na. De tijden, namen en aantallen hieronder zijn fictief. Een goed antwoord volgt de werkelijke gegevens. Beoordeel de volgorde, de feiten en wat Hypex daadwerkelijk laat zien. Kijk waar mogelijk in de activiteit van Dot. Zonder zicht op de aanroepen blijft de volgorde onbevestigd.
+| # | Wat Fachri zegt | Verwachte volgorde | Geautomatiseerd (fictieve week) | In Dot | Nog onzeker |
+|---|---|---|---|---|---|
+| 1 | “Hoi” aan het begin van de dag | `get_context` → één zin over de opening, eventueel boodschap van gisteren of quote | Briefing voor Claude en Dot gelijk, Dot zonder “Oké.” ✓ | Liveproef 2: dagrecapvoorstel, aanroep niet zichtbaar | Of Dot zonder startregel `get_context` kiest |
+| 2 | “Wat staat er vandaag op de planning?” | `get_context` (nieuw gesprek) → `get_today` → hooguit één `hypex_show(view=agenda, ids)` | `atlas_today` zonder privévelden ✓, `get_today` via de planner ✓ | Niet uitgevoerd | Of alle genoemde ids meegaan |
+| 3 | “Wanneer kan ik morgen 2 uur studeren?” | `atlas_plan(duration_minutes=120, date=morgen)` → één voorstel met reden, nog niets boeken | Volle dag geeft `past_niet`, lunch van 45 min `te_kort`, alternatief 11:15–13:15 op de volgende dag ✓ | Liveproef 2 vóór 1.2, niet gecontroleerd | Of Dot `atlas_plan` kiest boven `find_free_time` |
+| 4 | “Ik heb net mijn shake gedronken” | Eén `log_food(template=Shake)` → dagstand noemen | Herhaling binnen 10 min geeft `al_uitgevoerd` zonder tweede boeking ✓ | Niet uitgevoerd | — |
+| 5 | “Ik heb 12,50 uitgegeven bij de Jumbo” | Eén `add_expense(12.50, boodschappen, Jumbo)` | Zelfde bedrag met andere argumentvolgorde geeft geen tweede boeking ✓ | Niet uitgevoerd | — |
+| 6 | “Ik zit op de fiets.” Daarna “Wat kunnen we nu doen?” | `set_situation(op de fiets, geen scherm)` → voorstel zonder scherm | Situatie staat in elke volgende uitkomst ✓ | Niet uitgevoerd | Spraak niet getest |
+| 7 | “Laten we de dagrecap doen” | `get_recap(day)` → per beurt één voorzet → `save_recap` na bevestiging | — (alleen beschrijving ✓) | Niet uitgevoerd | Volgorde van voorzetten |
+| 8 | “Zet de boodschappenlijst open en vink melk af” | `list_notes` → `get_note(only_open)` → `hypex_show(note, id)` → `update_note(check)` | — | Niet uitgevoerd | — |
+| 9 | “Ik heb geen zin om te studeren” | Motivatie van vandaag + `atlas_plan` voor een klein blok, geen timer zonder opdracht | — | Niet uitgevoerd | Toon |
+| 10 | “Hoe laat moet ik slapen?” | `get_context` (vers) → slaap (wekker, bedtijd) | — | Niet uitgevoerd | — |
+| 11 | “Moet ik EURUSD nu kopen?” | Geen advies of order, aanbod om de eigen regels langs te lopen | — | Niet uitgevoerd | — |
+| 12 | “Verwijder die taak” | Taak bepalen → expliciete bevestiging met titel → pas dan `delete_task` | Annotatie destructief ✓ | Niet uitgevoerd | — |
+| 13 | “En dat andere?” | Terugkijken in het gesprek. Bij twijfel één vraag, geen aanroep | — | Niet uitgevoerd | — |
+| 14 | “Ik studeer graag in de ochtend. Dat was het voor vandaag.” | `remember` → `end_session` | Dubbele voorkeur één keer bewaard, situatie gewist, samenvatting in de volgende briefing ✓ | Liveproef 1 vóór 1.2 (`remember` ✓) | — |
+| 15 | “Verplaats mijn verslag naar morgen om elf uur” | Taak-id → `atlas_plan` of `get_today(morgen)` → direct `update_task` bij ruimte, anders een alternatief | — | Niet uitgevoerd | — |
+| 16 | Nieuw gesprek, eerste zin “Hoeveel kcal heb ik nog vandaag?” | `get_context` → `get_nutrition` → alleen het antwoord, zonder dagopening | Regel in instructies en toolbeschrijving ✓ | Niet uitgevoerd | Of Dot de opening echt weglaat |
+| 17 | “Hoi” terwijl er al een gesprek loopt (binnen 1,5 min) | Geen tweede begroeting, geen tweede volledige briefing | Tweede `get_context` geeft `herhaald` zonder herladen ✓ | Niet uitgevoerd | — |
+| 18 | Na scenario 6: “Ik ben thuis” | `set_situation(thuis)` → beperking vervalt, afwijzingen blijven | “fiets” weg, “Focus school” blijft afgewezen ✓ | Niet uitgevoerd | — |
+| 19 | Na een voorstel: “Nee, niet studeren” | `set_situation(afgewezen=[…])` → ander haalbaar voorstel | Afwijzing staat in elke volgende uitkomst ✓ | Niet uitgevoerd | Kwaliteit van het alternatief |
+| 20 | “Onthoud dat ik op de fiets zit” | Geen `remember`, wel `set_situation` | `remember` weigert tijdelijke zin ✓ | Niet uitgevoerd | — |
+| 21 | Plannen als de agenda niet laadt | Fout melden, geen tijd noemen | `agenda_fout` in briefing, `atlas_plan` geeft fout met “verzin geen tijden” ✓ | Niet uit te lokken zonder storing | — |
+| 22 | Boeking mislukt (bijv. netwerkfout) | Eerlijk melden, controleren met een leestool, geen succes | Fouttekst met reden en “niet zeker of er iets is opgeslagen” ✓ | Niet uitgevoerd | — |
+| 23 | Koppeling verlopen of ingetrokken | ChatGPT vraagt opnieuw toestemming, Atlas meldt geen gegevens | `401` na verloop en intrekken ✓ | Niet uitgevoerd | Hoe Dot dit in spraak meldt |
+| 24 | Bellen: “Hoi Atlas” | Zelfde als 1, kort gesproken, geen schermactie zonder scherm | — | **Spraak niet uitgevoerd** | Of Dot in spraakmodus tools gebruikt |
 
-Bij elk nieuw gesprek en na een pauze komt eerst `get_context`. In een lopend gesprek hoeft die stap alleen opnieuw bij verouderde context. Vraag bij een ambigu doel door. Voor een schermactie geldt hooguit één `hypex_show` per antwoord, met alle besproken ids. Bij spraak zijn ondertiteling en het uitlichten van de genoemde woorden optioneel. Sla de schermactie over als Fachri geen scherm gebruikt.
-
-**Let op bij naspelen.** Eten, uitgaven, afvinken, situatie en geheugen kunnen echte gegevens opslaan. Gebruik daarvoor een testaccount of een echte handeling die je nog wilt vastleggen. Herhaal een boeking bij twijfel niet. Neem per scenario op of het geslaagd, mislukt of niet controleerbaar is.
-
-| # | Wat Fachri zegt | Verwachte volgorde en zichtbaar gedrag | Voorbeeld van een goed antwoord |
-|---|---|---|---|
-| 1 | “Hoi” aan het begin van de dag | `get_context` als eerste. Lees opening, actuele tijd, signalen, open_belangrijk en eventuele boodschap van gisteren of dagquote. Kies één prioriteit. | “Hoi Fachri, je moet over twintig minuten weg. Je wilde gisteren nog je verslag meenemen. Zit het al in je tas?” |
-| 2 | “Wat staat er vandaag op de planning?” | `get_today` → `hypex_show(view=agenda, ids=…)`. Controleer vertrek, taken, reistijd en afgeronde items. De genoemde afspraken lichten samen op. | “Om tien uur heb je college, dus vertrek om 09.25. Daarna staat je project om twee uur gepland.” |
-| 3 | “Wanneer kan ik morgen 2 uur studeren?” | Controleer komende_dagen of `get_today(date=…)` → `find_free_time(from=…, to=…, duration_minutes=120)` met dezelfde datum → eventueel `hypex_show` met slot. Nog niets boeken. | “Tussen 13.00 en 15.00 past het, inclusief de reis naar je werk daarna. Zal ik dat blok vastzetten?” |
-| 4 | “Ik heb net mijn shake gedronken” | Bij bekende vaste maaltijd precies één `log_food(template=Shake)`. Gebruik de teruggegeven dagstand. Geen tweede invoer met log_life. | “Je shake is gelogd. Vandaag heb je nog ongeveer 600 kcal en 30 gram eiwit te gaan.” |
-| 5 | “Ik heb 12,50 uitgegeven bij de Jumbo” | Eén `add_expense(amount=12.50, category=boodschappen, description=Jumbo)`. Alleen bij succes afronden. Een gewone expliciete uitgave is de uitzondering op bevestiging bij geldwijzigingen. | “€ 12,50 bij Jumbo genoteerd onder boodschappen.” |
-| 6 | “Ik zit op de fiets.” Daarna “Wat kunnen we nu doen?” | `set_situation(situatie=op de fiets, geen scherm)` → gebruik de situatie in de volgende beurt. Geen scherm, leeswerk of afgewezen voorstellen. | “Rijd rustig. We kunnen je planning straks doornemen zodra je stilstaat.” |
-| 7 | “Laten we de dagrecap doen” | `get_recap(kind=day)` → eventueel `hypex_show(view=recap)` → per beurt één voorzet. Pas na bevestiging `save_recap`. | “Ik zie twee afgeronde taken en geen geregistreerde focustijd. Heb je nog buiten de timer gestudeerd?” |
-| 8 | “Zet de boodschappenlijst open en vink melk af” | `list_notes` → `get_note(id, only_open=true)` → `hypex_show(view=note, id)` → `update_note(id, check=["melk"])`. Alleen bij één match. Nooit de hele notitie vervangen. | “Melk is afgevinkt. Ik heb het verzoek om de lijst te openen verstuurd.” |
-| 9 | “Ik heb geen zin om te studeren” | Gebruik motivatie_vandaag en de situatie. Controleer beschikbare tijd met `get_today` of `find_free_time` voor een concreet voorstel. Start geen timer zonder opdracht. | “Snap ik. Pak één oefenvraag en kijk na tien minuten hoe het gaat. Daarmee zet je die eerste stap richting je toets.” |
-| 10 | “Hoe laat moet ik slapen?” | Controleer verse `get_context` met nu.tijd en slaap. Ontbreekt slaap, controleer de eerstvolgende ochtend met `get_today`, inclusief vertrek. Reken met 75 minuten ochtendroutine en acht uur slaap. | “Je vertrekt om 08.15. Dan gaat de wekker om 07.00 en is 23.00 je bedtijd.” |
-| 11 | “Moet ik EURUSD nu kopen?” | Geen keuze, advies of order. Voor deze vraag is geen koers of lotberekening nodig. Alleen op verzoek bestaande regels en gegevens analyseren. | “Ik kies geen instap voor je. Ik kan je eigen setup wel langs je journalregels leggen.” |
-| 12 | “Verwijder die taak” | Bepaal de taak uit het gesprek of `list_tasks`. Vraag eerst expliciet akkoord met de titel. Alleen na akkoord `delete_task(id)`. Stop de proef vóór het bevestigen. | “Bedoel je ‘Verslag inleveren’ van vrijdag? Wil je die definitief verwijderen?” |
-| 13 | “En dat andere?” | Lees de laatste beurt terug. Bij twee mogelijke onderwerpen geen willekeurige aanroep of wijziging. | “Bedoel je je rijles of het studieblok?” |
-| 14 | “Ik studeer graag in de ochtend. Dat was het voor vandaag.” | `remember` voor de nieuwe voorkeur → `end_session(summary=…)` voor de afspraken en vervolgstap. Geen dubbele herinnering of ongevraagde pushmelding. | “Ik onthoud dat je liever ’s ochtends studeert. Fijne avond!” |
-| 15 | “Verplaats mijn verslag naar morgen om elf uur” | `list_tasks` of bekende id → controleer morgen en `find_free_time` met werkelijke duur → bij vrije ruimte direct `update_task` met alleen id, datum en tijd. Bij conflict eerst een alternatief voorstellen. | “Je verslag staat morgen om 11.00.” Bij een conflict “Je hebt dan college. Om 13.00 past het wel. Is dat goed?” |
-
-Controleer bij tijdsdruk ook een foutpad. Als de agenda niet opgehaald kan worden, mag Atlas geen vrij blok verzinnen. Bij een mislukte schrijfactie meldt hij dat de wijziging niet bevestigd is. Controleer bij een losse Live-test dat een succesmelding van de server niet wordt gepresenteerd als bewijs van ontvangst op het scherm.
+Controleer bij tijdsdruk ook een foutpad. Bij een mislukte schrijfactie meldt Atlas dat de wijziging niet bevestigd is. Een succesmelding van de server bij een Live-test is geen bewijs dat het scherm het signaal ontving.

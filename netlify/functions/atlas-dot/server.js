@@ -126,7 +126,18 @@ exports.handler = async event => {
         if (!response.ok) throw new Error('Client unavailable')
         return response.json()
       },
-      api: uid => atlasApi(uid, require('../geld-mcp/geld-mcp')._internal),
+      // Korte herinnering aan boekingen (10 min), zodat een herhaalde aanroep na een time-out niet dubbel boekt
+      recent() {
+        if (event.blobs) connectLambda(event)
+        let store
+        try { store = getStore({ name: 'atlas-dot-recent', consistency: 'strong' }) } catch { store = getStore({ name: 'atlas-dot-recent' }) }
+        return { get: k => store.get(k, { type: 'json' }), set: (k, v) => store.setJSON(k, v), delete: k => store.delete(k) }
+      },
+      api(uid) {
+        let recent = null
+        try { recent = this.recent() } catch { /* zonder opslag werkt alles, alleen zonder herhalingscontrole */ }
+        return atlasApi(uid, require('../geld-mcp/geld-mcp')._internal, { recent })
+      },
     })
   } catch (e) {
     return reply(503, { error: 'temporarily_unavailable', stage, status: Number(e.statusCode) || undefined })

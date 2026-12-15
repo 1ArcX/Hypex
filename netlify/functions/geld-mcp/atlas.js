@@ -82,8 +82,8 @@ const fmtMin = (m) => H.fmtHours(m)
 async function getContext(sb, uid, { light = false } = {}) {
   const today = H.todayLocal(), yday = H.addDays(today, -1), now = Date.now(), nowHM = H.localHM(now)
   const types = await H.loadTypes(sb, uid)
-  const [agenda, tasksR, compsR, recapsR, datesR, coursesR, sessR, memR] = await Promise.all([
-    H.loadAgenda(sb, uid, types, today, H.addDays(today, 6)).catch(() => []),
+  let [agenda, tasksR, compsR, recapsR, datesR, coursesR, sessR, memR] = await Promise.all([
+    H.loadAgenda(sb, uid, types, today, H.addDays(today, 6)).catch(() => null),
     safe(sb.from('tasks').select('*').eq('user_id', uid).limit(5000)),
     safe(sb.from('task_completions').select('title, day, recurring, task_id').eq('user_id', uid).gte('day', H.addDays(today, -60))),
     safe(sb.from('recaps').select('kind, day').eq('user_id', uid).gte('day', H.addDays(today, -8))),
@@ -109,6 +109,9 @@ async function getContext(sb, uid, { light = false } = {}) {
     safe(sb.from('recaps').select('note_next').eq('user_id', uid).eq('kind', 'day').eq('day', yday).maybeSingle()),
     nutrition.contextOf(sb, uid),
   ])
+  // Agenda niet geladen: niet doen alsof de week leeg is
+  const agendaMissing = agenda === null
+  if (agendaMissing) agenda = []
   const bericht = String(noteR.data?.note_next || '').trim() || null
   const life = lifeR.data || []
   const tasks = tasksR.data || [], comps = compsR.data || []
@@ -290,7 +293,7 @@ async function getContext(sb, uid, { light = false } = {}) {
     const items = agenda.filter(x => !x.hidden && +x.end > dLo && +x.start < dHi).map(x => x.all_day ? `hele dag: ${x.title}`
       : `${H.localDay(x.start) === d ? H.localHM(x.start) : '00:00'}–${H.localDay(x.end) === d ? H.localHM(x.end) : '24:00'} ${x.title}${x.travel_before && H.localDay(x.start) === d ? ` (vertrek ${H.localHM(+x.start - x.travel_before * 60000)})` : ''}${x.travel_after && H.localDay(x.end) === d ? ` (+${x.travel_after}m terugreis)` : ''}`)
     const dayTasks = open.filter(t => !t.recurrence && H.taskOnDay(t, d) && (i > 0 || H.taskLast(t) <= d)).map(t => `${t.start_time || t.time ? String(t.start_time || t.time).slice(0, 5) + ' ' : t.daypart ? t.daypart + ': ' : ''}${t.title}${t.priority === 1 ? ' (urgent)' : ''}`)
-    komende.push({ dag: `${i === 0 ? 'vandaag' : i === 1 ? 'morgen' : H.WEEKDAYS[H.dow(d)]} ${d}`, agenda: items.length ? items : ['niets in de agenda'], ...(dayTasks.length ? { taken: dayTasks } : {}) })
+    komende.push({ dag: `${i === 0 ? 'vandaag' : i === 1 ? 'morgen' : H.WEEKDAYS[H.dow(d)]} ${d}`, agenda: agendaMissing ? ['agenda niet opgehaald (onbekend)'] : items.length ? items : ['niets in de agenda'], ...(dayTasks.length ? { taken: dayTasks } : {}) })
   }
 
   // ── geheugen ──
@@ -307,6 +310,7 @@ async function getContext(sb, uid, { light = false } = {}) {
     ...(tradeSig.trading ? { trading: tradeSig.trading } : {}), ...(tradeSig.porsche ? { porsche: tradeSig.porsche } : {}),
     ...(last ? { vorig_gesprek: { datum: H.localDay(last.created_at), samenvatting: last.text } } : {}),
     ...(memR.error ? { let_op: 'Geheugen nog niet beschikbaar: migratie add_atlas.sql is nog niet gedraaid.' } : {}),
+    ...(agendaMissing ? { agenda_fout: 'De agenda kon niet worden opgehaald. Noem geen vrije tijd of vertrektijd; zeg dat de agenda nu niet beschikbaar is.' } : {}),
   }
 }
 
