@@ -706,6 +706,8 @@ ${GELD_INSTRUCTIONS}`
 const ALL_TOOLS = [...atlas.TOOLS, ...planner.TOOLS, ...trading.TOOLS, ...nutrition.TOOLS, ...study.TOOLS, ...TOOLS, ...live.TOOLS]
 // Spraakmodus: zelfde tools achter één `hypex`-tool met korte catalogus (zie voice.js)
 const VOICE = require('./voice').buildVoice(ALL_TOOLS, INSTRUCTIONS)
+// Leestool voor de iPhone-widget (los van ALL_TOOLS, zodat de catalogus en Dot gelijk blijven)
+const WIDGET = require('./widget')
 const VOICE_REMINDER = 'Vóór je volgende tools alleen "Oké." (geen zin, geen uitleg); meld iets pas als gedaan na een geslaagde tool.'
 
 // Tool-uitkomst inkorten voor Claude: null/''/[]/{}/false weg (ontbreekt = nee/leeg), standaardprioriteit weg,
@@ -750,7 +752,14 @@ async function handleMessage(msg, opts = {}) {
       })
     }
     if (method === 'ping') return ok({})
-    if (method === 'tools/list') return ok({ tools: voice ? VOICE.tools : ALL_TOOLS })
+    if (method === 'tools/list') return ok({ tools: [...(voice ? VOICE.tools : ALL_TOOLS), WIDGET.TOOL] })
+    if (method === 'tools/call' && params?.name === WIDGET.TOOL.name) {
+      try {
+        return ok({ content: [{ type: 'text', text: JSON.stringify(await WIDGET.build(supabase, await userId())) }] })
+      } catch (e) {
+        return ok({ content: [{ type: 'text', text: `Fout: ${e.message}` }], isError: true })
+      }
+    }
     if (method === 'tools/call' && voice) {
       try {
         const r = VOICE.resolve(params?.name, params?.arguments || {})
