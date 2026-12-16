@@ -100,7 +100,13 @@ for (const [voice, instructions, tools] of [
       const request = { jsonrpc: '2.0', id: 1, method }
       await rpc(request, api)
       const { result } = await connector.handleMessage(request, { voice })
-      assert.equal(createHash('sha256').update(JSON.stringify(result[key])).digest('hex'), digest)
+      let value = result[key]
+      // De leestool voor de iPhone-widget staat er los achteraan bij; de rest blijft byte voor byte gelijk
+      if (key === 'tools' && value.at(-1)?.name === 'hypex_widget') {
+        assert.deepEqual(value.at(-1).annotations, { readOnlyHint: true })
+        value = value.slice(0, -1)
+      }
+      assert.equal(createHash('sha256').update(JSON.stringify(value)).digest('hex'), digest)
     }
   })
 }
